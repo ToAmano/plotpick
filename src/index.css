@@ -60,6 +60,7 @@ html, body, #root { margin: 0; height: 100%; }
 .plot-canvas img { max-width: 100%; max-height: calc(100vh - 110px); display: block; user-select: none; }
 .plot-canvas svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .marker-calib line { stroke: var(--calib); }
+.marker-tick { fill: none; stroke: var(--calib); opacity: 0.45; }
 .marker-calib text { fill: var(--calib); stroke: var(--surface); paint-order: stroke; font-weight: 700; }
 .marker-data { fill: none; stroke: var(--data); }
 

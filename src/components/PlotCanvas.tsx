@@ -6,7 +6,8 @@ import { useI18n } from '../i18n/context'
 export interface Marker {
   pixel: Pixel
   label?: string
-  kind: 'calib' | 'data'
+  /** calib: 校正点、data: 抽出した点、tick: 自動検出した目盛り（校正点を置ける候補） */
+  kind: 'calib' | 'data' | 'tick'
   /** 一覧でホバー中など、強調表示する点 */
   highlight?: boolean
   /** 点の色（系列の色） */
@@ -44,10 +45,14 @@ interface Props {
   preview?: { points: Pixel[]; radius: number } | null
   /** たどった線（オレンジの折れ線で表示） */
   previewPaths?: Pixel[][]
+  /** クリックがこの近く（表示ピクセルで SNAP_RADIUS 以内）なら、その位置に吸い付ける（検出した目盛りなど） */
+  snapTargets?: Pixel[]
 }
 
 /** 点の当たり判定の半径（表示ピクセル） */
 const HIT_RADIUS = 9
+/** 吸い付きの半径（表示ピクセル） */
+const SNAP_RADIUS = 12
 
 const LOUPE_SIZE = 140
 const LOUPE_ZOOM = 4
@@ -72,6 +77,7 @@ export function PlotCanvas({
   onHoverPoint,
   onPointClick,
   preview,
+  snapTargets = [],
   previewPaths = [],
 }: Props) {
   const { t } = useI18n()
@@ -178,7 +184,16 @@ export function PlotCanvas({
           updateHit(null)
           return
         }
-        onClick(loc.img)
+        let at = loc.img
+        let bestD = SNAP_RADIUS * s
+        for (const t of snapTargets) {
+          const d = Math.hypot(t.x - at.x, t.y - at.y)
+          if (d <= bestD) {
+            bestD = d
+            at = t
+          }
+        }
+        onClick(at)
       }}
     >
       <img src={src} alt={t.imageAlt} draggable={false} />
@@ -240,6 +255,8 @@ export function PlotCanvas({
                 {m.label}
               </text>
             </g>
+          ) : m.kind === 'tick' ? (
+            <circle key={i} className="marker-tick" cx={m.pixel.x} cy={m.pixel.y} r={r * 0.9} strokeWidth={1.5 * s} />
           ) : (
             <circle
               key={i}

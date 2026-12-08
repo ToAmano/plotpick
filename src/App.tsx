@@ -22,6 +22,7 @@ import { ShapeExtractPanel, type ShapeKind } from './components/ShapeExtractPane
 import { resamplePath, traceFromSeed } from './core/trace'
 import { RegionControls } from './components/RegionControls'
 import { buildTemplate, findPeaks, inkMap, matchTemplate, type Template } from './core/template'
+import { detectAxes, type DetectedAxes } from './core/axes'
 import {
   backgroundColor,
   classifyMask,
@@ -70,6 +71,13 @@ type CalibKey = (typeof CALIB_KEYS)[number]
 const CALIB_LABEL: Record<CalibKey, string> = { x1: 'X1', x2: 'X2', y1: 'Y1', y2: 'Y2' }
 
 type Mode = 'calibrate' | 'collect'
+
+/** 校正点の候補になる目盛りの位置（X1/X2 は X 軸の目盛り、Y1/Y2 は Y 軸の目盛り） */
+function tickCandidates(axes: DetectedAxes, key: CalibKey): Pixel[] {
+  return key === 'x1' || key === 'x2'
+    ? axes.x.ticks.map((x) => ({ x, y: axes.x.at }))
+    : axes.y.ticks.map((y) => ({ x: axes.y.at, y }))
+}
 
 export default function App() {
   const { image, loadFile } = useImageInput()
@@ -122,6 +130,8 @@ export default function App() {
     restrictToAxes: true,
   })
   const [excludes, setExcludes] = useState<Rect[]>([])
+  /** 自動検出した軸（見つからなければ null） */
+  const [axes, setAxes] = useState<DetectedAxes | null>(null)
   const [drawingExclude, setDrawingExclude] = useState(false)
 
   // 新しい画像が来たら最初からやり直す（レンダー中に差分を検知してリセット）
@@ -129,7 +139,10 @@ export default function App() {
   if (image?.url !== prevUrl) {
     setPrevUrl(image?.url)
     setMode('calibrate')
-    setCalibPx({})
+    // 軸を自動で検出し、校正点の候補を置いておく（利用者は値を入れるだけでよい）
+    const found = image ? detectAxes(inkMap(image.pixels, backgroundColor(image.pixels))) : null
+    setAxes(found)
+    setCalibPx(found ? { ...found.points } : {})
     const first = createSeries([], t.seriesBase)
     setSeriesHistory(initHistory([first]))
     setActiveId(first.id)
@@ -321,6 +334,7 @@ export default function App() {
 
   const handleCanvasClick = (p: Pixel) => {
     if (mode === 'calibrate') {
+      // 検出した目盛りの近くなら PlotCanvas がその位置に吸い付けてから渡してくる（snapTargets）
       if (nextCalib) setCalibPx((c) => ({ ...c, [nextCalib]: p }))
     } else if (picking && image) {
       if (method === 'shape' && shapeKind === 'line') {
@@ -336,7 +350,17 @@ export default function App() {
     }
   }
 
+  // 軸の設定中は、検出した目盛り（校正点を置ける候補）を薄く表示する
+  const tickMarkers: Marker[] =
+    mode === 'calibrate' && axes
+      ? [
+          ...axes.x.ticks.map((x) => ({ pixel: { x, y: axes.x.at }, kind: 'tick' as const })),
+          ...axes.y.ticks.map((y) => ({ pixel: { x: axes.y.at, y }, kind: 'tick' as const })),
+        ]
+      : []
+
   const markers: Marker[] = [
+    ...tickMarkers,
     ...CALIB_KEYS.flatMap((k) => (calibPx[k] ? [{ pixel: calibPx[k]!, label: CALIB_LABEL[k], kind: 'calib' as const }] : [])),
     // 選択中以外の系列は薄く、操作できない状態で下に描く
     ...seriesList
@@ -418,6 +442,7 @@ export default function App() {
                     : null
               }
               previewPaths={shapeActive && shapeKind === 'line' ? traces : []}
+              snapTargets={mode === 'calibrate' && axes && nextCalib ? tickCandidates(axes, nextCalib) : []}
               onRect={(r) => {
                 setExcludes((xs) => [...xs, r])
                 setDrawingExclude(false)
@@ -456,8 +481,20 @@ export default function App() {
                   ? t.loadImageFirst
                   : nextCalib
                     ? t.clickCalib(CALIB_LABEL[nextCalib], t.calibHint[nextCalib])
-                    : t.enterValues}
+                    : axes
+                      ? t.axesDetected
+                      : t.enterValues}
               </p>
+              {image && (axes ? (
+                <p className="hint small">
+                  {t.snapNote}{' '}
+                  <button className="link" onClick={() => setCalibPx({ ...axes.points })}>
+                    {t.redetect}
+                  </button>
+                </p>
+              ) : (
+                <p className="hint small">{t.axesNotDetected}</p>
+              ))}
               {CALIB_KEYS.map((k) => (
                 <div key={k} className={`calib-row ${nextCalib === k ? 'current' : ''}`}>
                   <span className="calib-label">{CALIB_LABEL[k]}</span>
