@@ -15,7 +15,8 @@ import { useI18n } from './i18n/context'
 import { LANGS, MESSAGES } from './i18n/messages'
 import { platform } from './platform'
 import { PlotCanvas, type Marker } from './components/PlotCanvas'
-import { useImageInput } from './hooks/useImageInput'
+import { imageToDataUrl, useImageInput } from './hooks/useImageInput'
+import { parseProject, PROJECT_EXTENSION, ProjectError, serializeProject, type ProjectData } from './core/project'
 import { commit, initHistory, undo, type History } from './core/history'
 import { AutoExtractPanel, type AutoExtractSettings } from './components/AutoExtractPanel'
 import { ShapeExtractPanel, type ShapeKind } from './components/ShapeExtractPanel'
@@ -72,6 +73,23 @@ const CALIB_LABEL: Record<CalibKey, string> = { x1: 'X1', x2: 'X2', y1: 'Y1', y2
 
 type Mode = 'calibrate' | 'collect'
 
+/** 校正点と値がそろっていて、座標変換が作れるか */
+function calibrationComplete(
+  points: Partial<Record<CalibKey, Pixel>>,
+  values: Record<CalibKey, string>,
+  logX: boolean,
+  logY: boolean,
+): boolean {
+  if (CALIB_KEYS.some((k) => !points[k] || values[k].trim() === '' || Number.isNaN(Number(values[k])))) return false
+  try {
+    const pt = (k: CalibKey) => ({ pixel: points[k]!, value: Number(values[k]) })
+    buildTransform({ x1: pt('x1'), x2: pt('x2'), y1: pt('y1'), y2: pt('y2'), logX, logY })
+    return true
+  } catch {
+    return false
+  }
+}
+
 /** 校正点の候補になる目盛りの位置（X1/X2 は X 軸の目盛り、Y1/Y2 は Y 軸の目盛り） */
 function tickCandidates(axes: DetectedAxes, key: CalibKey): Pixel[] {
   return key === 'x1' || key === 'x2'
@@ -80,8 +98,27 @@ function tickCandidates(axes: DetectedAxes, key: CalibKey): Pixel[] {
 }
 
 export default function App() {
-  const { image, loadFile } = useImageInput()
   const { t, lang, setLang } = useI18n()
+  const [toast, setToast] = useState<string | null>(null)
+  const flash = (msg: string) => {
+    setToast(msg)
+    setTimeout(() => setToast(null), 1800)
+  }
+  /** 読み込み中のプロジェクト。画像の読み込みが終わったら、下のリセット処理の代わりにこの状態を復元する */
+  const [pendingProject, setPendingProject] = useState<ProjectData | null>(null)
+  const { image, loadFile } = useImageInput((text) => {
+    try {
+      const project = parseProject(text)
+      setPendingProject(project)
+      return project.image
+    } catch (e) {
+      if (e instanceof ProjectError) {
+        flash(t.projectError[e.code])
+        return null
+      }
+      throw e
+    }
+  })
   const [mode, setMode] = useState<Mode>('calibrate')
   const [calibPx, setCalibPx] = useState<Partial<Record<CalibKey, Pixel>>>({})
   const [calibVal, setCalibVal] = useState<Record<CalibKey, string>>({ x1: '', x2: '', y1: '', y2: '' })
@@ -110,7 +147,6 @@ export default function App() {
   useEffect(() => {
     if (hovered?.from === 'canvas') rowRefs.current[hovered.index]?.scrollIntoView({ block: 'nearest' })
   }, [hovered])
-  const [toast, setToast] = useState<string | null>(null)
   const [method, setMethod] = useState<'manual' | 'auto' | 'shape'>('auto')
   // 形（お手本）で探すモード
   const [shape, setShape] = useState<{ template: Template; center: Pixel } | null>(null)
@@ -135,24 +171,56 @@ export default function App() {
   const [drawingExclude, setDrawingExclude] = useState(false)
 
   // 新しい画像が来たら最初からやり直す（レンダー中に差分を検知してリセット）
-  const [prevUrl, setPrevUrl] = useState(image?.url)
-  if (image?.url !== prevUrl) {
-    setPrevUrl(image?.url)
-    setMode('calibrate')
-    // 軸を自動で検出し、校正点の候補を置いておく（利用者は値を入れるだけでよい）
+  // （URL ではなく読み込みごとに作られるオブジェクトで比べる。同じプロジェクトを開き直したときも復元するため）
+  const [prevImage, setPrevImage] = useState(image)
+  if (image !== prevImage) {
+    setPrevImage(image)
+    // 軸を自動で検出しておく（新しい画像なら校正点の候補を置き、プロジェクトなら目盛りの表示と吸い付きに使う）
     const found = image ? detectAxes(inkMap(image.pixels, backgroundColor(image.pixels))) : null
     setAxes(found)
-    setCalibPx(found ? { ...found.points } : {})
-    const first = createSeries([], t.seriesBase)
-    setSeriesHistory(initHistory([first]))
-    setActiveId(first.id)
+    const project = pendingProject && image?.url === pendingProject.image.dataUrl ? pendingProject : null
+    if (project) {
+      // プロジェクトファイルの状態を復元する
+      setPendingProject(null)
+      const { calibration: c } = project
+      setCalibPx(c.points)
+      setCalibVal(c.values)
+      setLogX(c.logX)
+      setLogY(c.logY)
+      setSeriesHistory(initHistory(project.series))
+      setActiveId(project.activeId)
+      setExcludes(project.excludes)
+      setAuto((a) => ({ ...a, color: null, restrictToAxes: project.restrictToAxes }))
+      setMode(calibrationComplete(c.points, c.values, c.logX, c.logY) ? 'collect' : 'calibrate')
+    } else {
+      setMode('calibrate')
+      setCalibPx(found ? { ...found.points } : {})
+      const first = createSeries([], t.seriesBase)
+      setSeriesHistory(initHistory([first]))
+      setActiveId(first.id)
+      setAuto((a) => ({ ...a, color: null }))
+      setExcludes([])
+    }
     setHovered(null)
     setPicking(false)
-    setAuto((a) => ({ ...a, color: null }))
-    setExcludes([])
     setDrawingExclude(false)
     setShape(null)
     setTraces([])
+  }
+
+  /** 今の作業をプロジェクトファイルとして保存する */
+  const saveProject = () => {
+    if (!image) return
+    const data: ProjectData = {
+      image: { name: image.name, dataUrl: image.url.startsWith('data:') ? image.url : imageToDataUrl(image.pixels) },
+      calibration: { points: calibPx, values: calibVal, logX, logY },
+      series: seriesList,
+      activeId: active.id,
+      excludes,
+      restrictToAxes: auto.restrictToAxes,
+    }
+    const base = image.name.replace(/\.[^.]+$/, '') || 'plot'
+    void platform.saveTextFile(base + PROJECT_EXTENSION, serializeProject(data), 'application/json')
   }
 
   // 言語を切り替えたら、自動で付けた系列名（Series 1 / 系列 1）も合わせる。取り消し履歴の中も同様に
@@ -387,11 +455,6 @@ export default function App() {
     transform ? seriesToCsv(seriesList.map((s) => ({ name: s.name, points: s.points.map(transform) }))) : ''
   const totalPoints = seriesList.reduce((n, s) => n + s.points.length, 0)
 
-  const flash = (msg: string) => {
-    setToast(msg)
-    setTimeout(() => setToast(null), 1800)
-  }
-
   const exportName = (image?.name.replace(/\.[^.]+$/, '') || 'plot') + '.csv'
 
   return (
@@ -413,10 +476,21 @@ export default function App() {
               </button>
             ))}
           </div>
-          <label className="btn">
+          <label className="btn" title={t.openTitle}>
             {t.openImage}
-            <input type="file" accept="image/*" hidden onChange={(e) => e.target.files?.[0] && loadFile(e.target.files[0])} />
+            <input
+              type="file"
+              accept={`image/*,${PROJECT_EXTENSION}`}
+              hidden
+              onChange={(e) => {
+                if (e.target.files?.[0]) loadFile(e.target.files[0])
+                e.target.value = '' // 同じファイルをもう一度選んでも読み込めるように
+              }}
+            />
           </label>
+          <button className="btn" disabled={!image} onClick={saveProject} title={t.saveProjectTitle}>
+            {t.saveProject}
+          </button>
         </div>
       </header>
 

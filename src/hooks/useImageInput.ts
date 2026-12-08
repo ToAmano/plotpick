@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { isProjectFileName } from '../core/project'
 
 export interface LoadedImage {
   url: string
@@ -18,23 +19,57 @@ function readPixels(img: HTMLImageElement): ImageData {
   return ctx.getImageData(0, 0, c.width, c.height)
 }
 
-/** 貼り付け（Cmd/Ctrl+V）・ドラッグ＆ドロップ・ファイル選択で画像を読み込む */
-export function useImageInput() {
-  const [image, setImage] = useState<LoadedImage | null>(null)
+/** 画像のピクセルを PNG の data URL にする（プロジェクトファイルに埋め込む用） */
+export function imageToDataUrl(pixels: ImageData): string {
+  const c = document.createElement('canvas')
+  c.width = pixels.width
+  c.height = pixels.height
+  c.getContext('2d')!.putImageData(pixels, 0, 0)
+  return c.toDataURL('image/png')
+}
 
-  const loadFile = useCallback((file: File) => {
-    if (!file.type.startsWith('image/')) return
-    const url = URL.createObjectURL(file)
+/**
+ * 貼り付け（Cmd/Ctrl+V）・ドラッグ＆ドロップ・ファイル選択で画像を読み込む。
+ * プロジェクトファイル（.plotpick）が来たら中身のテキストを onProject に渡す。
+ * onProject が埋め込み画像（data URL）を返したら、それを読み込む
+ */
+export function useImageInput(onProject?: (text: string) => { dataUrl: string; name: string } | null) {
+  const [image, setImage] = useState<LoadedImage | null>(null)
+  const onProjectRef = useRef(onProject)
+  useEffect(() => {
+    onProjectRef.current = onProject
+  })
+
+  /** URL（object URL / data URL）の画像を読み込む */
+  const loadUrl = useCallback((url: string, name: string, revoke: boolean) => {
     const img = new Image()
     img.onload = () => {
       const pixels = readPixels(img)
       setImage((prev) => {
-        if (prev) URL.revokeObjectURL(prev.url)
-        return { url, width: img.naturalWidth, height: img.naturalHeight, name: file.name, pixels }
+        if (prev?.url.startsWith('blob:')) URL.revokeObjectURL(prev.url)
+        return { url, width: img.naturalWidth, height: img.naturalHeight, name, pixels }
       })
+    }
+    img.onerror = () => {
+      if (revoke) URL.revokeObjectURL(url)
     }
     img.src = url
   }, [])
+
+  const loadFile = useCallback(
+    (file: File) => {
+      if (isProjectFileName(file.name) || file.type === 'application/json') {
+        void file.text().then((text) => {
+          const embedded = onProjectRef.current?.(text)
+          if (embedded) loadUrl(embedded.dataUrl, embedded.name, false)
+        })
+        return
+      }
+      if (!file.type.startsWith('image/')) return
+      loadUrl(URL.createObjectURL(file), file.name, true)
+    },
+    [loadUrl],
+  )
 
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {

@@ -3,6 +3,7 @@
  * 数値などを埋め込む文言は関数にする。太字などの装飾を含むものは ReactNode を返す。
  */
 import type { ReactNode } from 'react'
+import type { ProjectErrorCode } from '../core/project'
 
 export type Lang = 'en' | 'ja'
 export const LANGS: { id: Lang; label: string }[] = [
@@ -17,9 +18,17 @@ const b = (n: number) => <strong>{n}</strong>
 
 export const en = {
   language: 'Language',
-  openImage: 'Open image',
+  openImage: 'Open',
+  openTitle: 'Open an image or a PlotPick project (.plotpick)',
+  saveProject: 'Save project',
+  saveProjectTitle: 'Save the image, axes and points to a .plotpick file to continue later',
+  projectError: {
+    notProject: 'This is not a PlotPick project file',
+    newerVersion: 'This project was saved by a newer version of PlotPick',
+    invalid: 'The project file is damaged and couldn’t be opened',
+  } satisfies Record<ProjectErrorCode, string>,
   emptyTitle: 'Paste (⌘V) or drop a chart image',
-  emptySub: 'PNG, JPEG and screenshots supported',
+  emptySub: 'PNG, JPEG, screenshots and PlotPick projects (.plotpick)',
   imageAlt: 'Chart image',
 
   // 1. 軸の設定
@@ -135,9 +144,17 @@ export type Messages = typeof en
 
 export const ja: Messages = {
   language: '言語',
-  openImage: '画像を開く',
+  openImage: '開く',
+  openTitle: '画像または PlotPick のプロジェクト（.plotpick）を開く',
+  saveProject: 'プロジェクトを保存',
+  saveProjectTitle: '画像・軸・点を .plotpick ファイルに保存し、後から続きを再開できるようにする',
+  projectError: {
+    notProject: 'PlotPick のプロジェクトファイルではありません',
+    newerVersion: '新しいバージョンの PlotPick で保存されたファイルです',
+    invalid: 'プロジェクトファイルが壊れているため開けませんでした',
+  },
   emptyTitle: 'グラフ画像を貼り付け（⌘V）またはドロップ',
-  emptySub: 'PNG / JPEG / スクリーンショットに対応',
+  emptySub: 'PNG / JPEG / スクリーンショット / PlotPick のプロジェクト（.plotpick）に対応',
   imageAlt: 'グラフ画像',
 
   stepCalibrate: '1. 軸を設定',
