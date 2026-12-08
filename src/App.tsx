@@ -1,0 +1,628 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { buildTransform, CalibrationError, type Pixel, type Transform } from './core/calibration'
+import { seriesToCsv, toCsv } from './core/export'
+import {
+  createSeries,
+  removeSeries,
+  renameSeries,
+  SERIES_COLORS,
+  updateSeriesPoints,
+  type Series,
+} from './core/series'
+import { SeriesBar } from './components/SeriesBar'
+import { platform } from './platform'
+import { PlotCanvas, type Marker } from './components/PlotCanvas'
+import { useImageInput } from './hooks/useImageInput'
+import { commit, initHistory, undo, type History } from './core/history'
+import { AutoExtractPanel, type AutoExtractSettings } from './components/AutoExtractPanel'
+import { ShapeExtractPanel, type ShapeKind } from './components/ShapeExtractPanel'
+import { resamplePath, traceFromSeed } from './core/trace'
+import { RegionControls } from './components/RegionControls'
+import { buildTemplate, findPeaks, inkMap, matchTemplate, type Template } from './core/template'
+import {
+  backgroundColor,
+  classifyMask,
+  colorMask,
+  detectMarkers,
+  sampleColor,
+  suggestTolerance,
+  traceLine,
+  type Mask,
+  type Rect,
+  type RGB,
+} from './core/extract'
+
+/**
+ * プレビュー用レイヤー: 一致したピクセルは元の色のまま、それ以外は画像の背景色で薄める。
+ * 「抽出対象だけが浮かび上がる」見え方になる（白背景でも暗い背景でも自然に見える）。
+ */
+function maskPreviewDataUrl(mask: Mask, source: ImageData, bg: RGB): string {
+  const c = document.createElement('canvas')
+  c.width = mask.width
+  c.height = mask.height
+  const ctx = c.getContext('2d')!
+  const out = ctx.createImageData(mask.width, mask.height)
+  const src = source.data
+  const dst = out.data
+  for (let i = 0; i < mask.data.length; i++) {
+    const p = i * 4
+    if (mask.data[i]) {
+      dst[p] = src[p]
+      dst[p + 1] = src[p + 1]
+      dst[p + 2] = src[p + 2]
+      dst[p + 3] = 255
+    } else {
+      dst[p] = bg.r
+      dst[p + 1] = bg.g
+      dst[p + 2] = bg.b
+      dst[p + 3] = 220
+    }
+  }
+  ctx.putImageData(out, 0, 0)
+  return c.toDataURL()
+}
+
+const CALIB_KEYS = ['x1', 'x2', 'y1', 'y2'] as const
+type CalibKey = (typeof CALIB_KEYS)[number]
+const CALIB_LABEL: Record<CalibKey, string> = { x1: 'X1', x2: 'X2', y1: 'Y1', y2: 'Y2' }
+const CALIB_HINT: Record<CalibKey, string> = {
+  x1: 'X 軸上の値がわかる点（左側）',
+  x2: 'X 軸上の値がわかる点（右側）',
+  y1: 'Y 軸上の値がわかる点（下側）',
+  y2: 'Y 軸上の値がわかる点（上側）',
+}
+
+type Mode = 'calibrate' | 'collect'
+
+export default function App() {
+  const { image, loadFile } = useImageInput()
+  const [mode, setMode] = useState<Mode>('calibrate')
+  const [calibPx, setCalibPx] = useState<Partial<Record<CalibKey, Pixel>>>({})
+  const [calibVal, setCalibVal] = useState<Record<CalibKey, string>>({ x1: '', x2: '', y1: '', y2: '' })
+  const [logX, setLogX] = useState(false)
+  const [logY, setLogY] = useState(false)
+  // 系列ごとの点（系列の追加・削除・名前変更も含めて取り消せるよう、一覧全体を履歴に載せる）
+  const [seriesHistory, setSeriesHistory] = useState<History<Series[]>>(() => initHistory([createSeries([])]))
+  const seriesList = seriesHistory.present
+  const [activeId, setActiveId] = useState(() => seriesList[0].id)
+  // 取り消しで選択中の系列が消えた場合は先頭の系列にする
+  const active = seriesList.find((s) => s.id === activeId) ?? seriesList[0]
+  const points = active.points
+  /** 選択中の系列の点を更新する */
+  const updatePoints = (f: (ps: Pixel[]) => Pixel[]) =>
+    setSeriesHistory((h) => commit(h, updateSeriesPoints(h.present, active.id, f)))
+  const updateSeriesList = (f: (list: Series[]) => Series[]) => setSeriesHistory((h) => commit(h, f(h.present)))
+  const undoPoints = () => setSeriesHistory(undo)
+  const removePoint = (i: number) => updatePoints((ps) => ps.filter((_, j) => j !== i))
+
+  /** ホバー中の点（一覧 ⇔ 画像で連動して強調表示する） */
+  const [hovered, setHovered] = useState<{ index: number; from: 'table' | 'canvas' } | null>(null)
+  const hoveredIndex = hovered?.index ?? null
+  const rowRefs = useRef<(HTMLTableRowElement | null)[]>([])
+
+  // 画像側でホバーしたら、一覧の該当行を見える位置までスクロールする
+  useEffect(() => {
+    if (hovered?.from === 'canvas') rowRefs.current[hovered.index]?.scrollIntoView({ block: 'nearest' })
+  }, [hovered])
+  const [toast, setToast] = useState<string | null>(null)
+  const [method, setMethod] = useState<'manual' | 'auto' | 'shape'>('auto')
+  // 形（お手本）で探すモード
+  const [shape, setShape] = useState<{ template: Template; center: Pixel } | null>(null)
+  const [shapeThreshold, setShapeThreshold] = useState(0.8)
+  const [shapeKind, setShapeKind] = useState<ShapeKind>('markers')
+  /** 線のたどり: たどった区間（クリックするたびに足していく） */
+  const [traces, setTraces] = useState<Pixel[][]>([])
+  const [traceSpacing, setTraceSpacing] = useState(10)
+  const [picking, setPicking] = useState(false)
+  const [auto, setAuto] = useState<AutoExtractSettings>({
+    kind: 'line',
+    kindAuto: false,
+    color: null,
+    tolerance: 60,
+    step: 8,
+    minArea: 6,
+    restrictToAxes: true,
+  })
+  const [excludes, setExcludes] = useState<Rect[]>([])
+  const [drawingExclude, setDrawingExclude] = useState(false)
+
+  // 新しい画像が来たら最初からやり直す（レンダー中に差分を検知してリセット）
+  const [prevUrl, setPrevUrl] = useState(image?.url)
+  if (image?.url !== prevUrl) {
+    setPrevUrl(image?.url)
+    setMode('calibrate')
+    setCalibPx({})
+    const first = createSeries([])
+    setSeriesHistory(initHistory([first]))
+    setActiveId(first.id)
+    setHovered(null)
+    setPicking(false)
+    setAuto((a) => ({ ...a, color: null }))
+    setExcludes([])
+    setDrawingExclude(false)
+    setShape(null)
+    setTraces([])
+  }
+
+  const nextCalib = CALIB_KEYS.find((k) => !calibPx[k])
+
+  const { transform, calibError } = useMemo((): { transform: Transform | null; calibError: string | null } => {
+    if (CALIB_KEYS.some((k) => !calibPx[k] || calibVal[k].trim() === '' || Number.isNaN(Number(calibVal[k])))) {
+      return { transform: null, calibError: null }
+    }
+    try {
+      const pt = (k: CalibKey) => ({ pixel: calibPx[k]!, value: Number(calibVal[k]) })
+      return {
+        transform: buildTransform({ x1: pt('x1'), x2: pt('x2'), y1: pt('y1'), y2: pt('y2'), logX, logY }),
+        calibError: null,
+      }
+    } catch (e) {
+      if (e instanceof CalibrationError) return { transform: null, calibError: e.message }
+      throw e
+    }
+  }, [calibPx, calibVal, logX, logY])
+
+  const data = useMemo(() => (transform ? points.map(transform) : []), [transform, points])
+
+  const autoActive = mode === 'collect' && method === 'auto'
+  const shapeActive = mode === 'collect' && method === 'shape'
+  /** 自動抽出（色・形）のどちらか。対象範囲・除外範囲の表示と編集に使う */
+  const extractActive = autoActive || shapeActive
+
+  // キャリブレーション 4 点の外接矩形 = おおよそのプロット領域
+  const axesRegion = useMemo((): Rect | null => {
+    const pts = CALIB_KEYS.map((k) => calibPx[k]).filter((p): p is Pixel => !!p)
+    if (pts.length < 4) return null
+    const xs = pts.map((p) => p.x)
+    const ys = pts.map((p) => p.y)
+    const m = 2
+    return { x0: Math.min(...xs) - m, y0: Math.min(...ys) - m, x1: Math.max(...xs) + m, y1: Math.max(...ys) + m }
+  }, [calibPx])
+  const region = auto.restrictToAxes ? axesRegion : null
+
+  const mask = useMemo(() => {
+    if (!autoActive || !image || !auto.color) return null
+    return colorMask(image.pixels, auto.color, auto.tolerance, region ?? undefined, excludes)
+  }, [autoActive, image, auto.color, auto.tolerance, region, excludes])
+
+  const bg = useMemo(() => (image ? backgroundColor(image.pixels) : null), [image])
+  const overlay = useMemo(
+    () => (mask && image && bg ? maskPreviewDataUrl(mask, image.pixels, bg) : null),
+    [mask, image, bg],
+  )
+
+  /**
+   * 色を決めたら
+   *  1. 画像中の他の色と混ざらない許容差を自動で設定し
+   *  2. 一致ピクセルの形から「線」か「散布図」かを判定して切り替える
+   */
+  const chooseColor = (color: RGB) => {
+    if (!image) return
+    const tolerance = suggestTolerance(image.pixels, color, region ?? undefined, excludes)
+    const kind = classifyMask(colorMask(image.pixels, color, tolerance, region ?? undefined, excludes))
+    setAuto((a) => ({ ...a, color, tolerance, ...(kind ? { kind, kindAuto: true } : {}) }))
+  }
+
+  // --- 形（お手本）で探す ---
+  const ink = useMemo(() => (shapeActive && image && bg ? inkMap(image.pixels, bg) : null), [shapeActive, image, bg])
+  const scoreMap = useMemo(
+    () => (ink && shape ? matchTemplate(ink, shape.template, region ?? undefined, excludes) : null),
+    [ink, shape, region, excludes],
+  )
+  const shapeMatches = useMemo(
+    () => (scoreMap && shape ? findPeaks(scoreMap, shape.template, shapeThreshold) : null),
+    [scoreMap, shape, shapeThreshold],
+  )
+
+  const chooseTemplate = (p: Pixel) => {
+    if (!ink) return
+    setShape(buildTemplate(ink, p, region ?? undefined, excludes))
+  }
+
+  const traceAt = (p: Pixel) => {
+    if (!ink) return
+    const path = traceFromSeed(ink, p, { region: region ?? undefined, exclude: excludes })
+    if (path.length < 2) {
+      flash('線が見つかりませんでした。線の上をクリックしてください')
+      return
+    }
+    setTraces((ts) => [...ts, path])
+  }
+
+  // たどった区間を等間隔に間引き、x の順に並べる（グラフの線は x の関数なので）
+  const tracedPoints = useMemo(
+    () => traces.flatMap((t) => resamplePath(t, traceSpacing)).sort((a, b) => a.x - b.x),
+    [traces, traceSpacing],
+  )
+
+  const runShapeExtract = () => {
+    const pts = shapeKind === 'markers' ? (shapeMatches ?? []).map(({ x, y }) => ({ x, y })) : tracedPoints
+    if (!pts.length) return
+    updatePoints(() => pts)
+    flash(`「${active.name}」に ${pts.length} 点を抽出しました`)
+  }
+
+  /** 系列を切り替える。たどり途中の線は別の系列に混ざらないよう捨てる */
+  const selectSeries = (id: string) => {
+    if (id === active.id) return
+    setActiveId(id)
+    setTraces([])
+    setHovered(null)
+  }
+  const addSeries = () => {
+    const s = createSeries(seriesList)
+    updateSeriesList((list) => [...list, s])
+    selectSeries(s.id)
+  }
+  const deleteSeries = (id: string) => {
+    const next = removeSeries(seriesList, id)
+    updateSeriesList(() => next)
+    if (!next.some((s) => s.id === active.id)) selectSeries(next[0].id)
+  }
+
+  const regionControls = (
+    <RegionControls
+      restrictToAxes={auto.restrictToAxes}
+      onRestrictChange={(v) => setAuto((a) => ({ ...a, restrictToAxes: v }))}
+      excludeCount={excludes.length}
+      drawingExclude={drawingExclude}
+      onToggleDrawExclude={() => {
+        setDrawingExclude((d) => !d)
+        setPicking(false)
+      }}
+      onClearExcludes={() => setExcludes([])}
+    />
+  )
+
+  // 散布図モードでは検出結果を事前に計算し、件数をプレビューする
+  const detectedMarkers = useMemo(
+    () => (mask && auto.kind === 'points' ? detectMarkers(mask, { minArea: auto.minArea }) : null),
+    [mask, auto.kind, auto.minArea],
+  )
+
+  const runExtract = () => {
+    if (!mask) return
+    const pts = auto.kind === 'line' ? traceLine(mask, auto.step) : (detectedMarkers ?? [])
+    updatePoints(() => pts)
+    flash(`「${active.name}」に ${pts.length} 点を抽出しました`)
+  }
+
+  // データ取得モード中は Backspace で直前の点を取り消す
+  const activeSeriesId = active.id
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (mode !== 'collect' || (e.target as HTMLElement).tagName === 'INPUT') return
+      if (e.key === 'z' && (e.metaKey || e.ctrlKey)) {
+        e.preventDefault()
+        setSeriesHistory(undo)
+      } else if (e.key === 'Backspace') {
+        // 選択中の系列で、ホバー中の点があればそれを、なければ最後の点を消す
+        e.preventDefault()
+        setSeriesHistory((h) =>
+          commit(
+            h,
+            updateSeriesPoints(h.present, activeSeriesId, (ps) =>
+              hoveredIndex !== null ? ps.filter((_, j) => j !== hoveredIndex) : ps.slice(0, -1),
+            ),
+          ),
+        )
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [mode, hoveredIndex, activeSeriesId])
+
+  const handleCanvasClick = (p: Pixel) => {
+    if (mode === 'calibrate') {
+      if (nextCalib) setCalibPx((c) => ({ ...c, [nextCalib]: p }))
+    } else if (picking && image) {
+      if (method === 'shape' && shapeKind === 'line') {
+        // 線は続けて何本（何区間）でもクリックできるよう、待ち状態のままにする
+        traceAt(p)
+        return
+      }
+      if (method === 'shape') chooseTemplate(p)
+      else chooseColor(sampleColor(image.pixels, p))
+      setPicking(false)
+    } else {
+      updatePoints((ps) => [...ps, p])
+    }
+  }
+
+  const markers: Marker[] = [
+    ...CALIB_KEYS.flatMap((k) => (calibPx[k] ? [{ pixel: calibPx[k]!, label: CALIB_LABEL[k], kind: 'calib' as const }] : [])),
+    // 選択中以外の系列は薄く、操作できない状態で下に描く
+    ...seriesList
+      .filter((s) => s.id !== active.id)
+      .flatMap((s) =>
+        s.points.map((pixel) => ({
+          pixel,
+          kind: 'data' as const,
+          color: SERIES_COLORS[s.color],
+          dim: true,
+          interactive: false,
+        })),
+      ),
+    ...points.map((pixel, i) => ({
+      pixel,
+      kind: 'data' as const,
+      color: SERIES_COLORS[active.color],
+      highlight: i === hoveredIndex,
+    })),
+  ]
+
+  /** 全系列をデータ座標に変換した CSV（系列が複数なら series,x,y） */
+  const allSeriesCsv = () =>
+    transform ? seriesToCsv(seriesList.map((s) => ({ name: s.name, points: s.points.map(transform) }))) : ''
+  const totalPoints = seriesList.reduce((n, s) => n + s.points.length, 0)
+
+  const flash = (msg: string) => {
+    setToast(msg)
+    setTimeout(() => setToast(null), 1800)
+  }
+
+  const exportName = (image?.name.replace(/\.[^.]+$/, '') || 'plot') + '.csv'
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <h1>PlotPick</h1>
+        <label className="btn">
+          画像を開く
+          <input type="file" accept="image/*" hidden onChange={(e) => e.target.files?.[0] && loadFile(e.target.files[0])} />
+        </label>
+      </header>
+
+      <main className="workspace">
+        <section className="stage">
+          {image ? (
+            <PlotCanvas
+              src={image.url}
+              width={image.width}
+              height={image.height}
+              markers={markers}
+              onClick={handleCanvasClick}
+              overlay={overlay}
+              region={extractActive ? region : null}
+              excludeRects={extractActive ? excludes : []}
+              picking={picking}
+              drawing={extractActive && drawingExclude}
+              preview={
+                shapeActive && shapeKind === 'markers' && shapeMatches && shape
+                  ? { points: shapeMatches, radius: shape.template.radius }
+                  : shapeActive && shapeKind === 'line'
+                    ? { points: tracedPoints, radius: 1 }
+                    : null
+              }
+              previewPaths={shapeActive && shapeKind === 'line' ? traces : []}
+              onRect={(r) => {
+                setExcludes((xs) => [...xs, r])
+                setDrawingExclude(false)
+              }}
+              onHoverPoint={
+                mode === 'collect' ? (i) => setHovered(i === null ? null : { index: i, from: 'canvas' }) : undefined
+              }
+              onPointClick={mode === 'collect' ? removePoint : undefined}
+            />
+          ) : (
+            <div className="empty">
+              <p className="empty-title">グラフ画像を貼り付け（⌘V）またはドロップ</p>
+              <p className="empty-sub">PNG / JPEG / スクリーンショットに対応</p>
+            </div>
+          )}
+        </section>
+
+        <aside className="sidebar">
+          <div className="steps">
+            <button className={mode === 'calibrate' ? 'step active' : 'step'} onClick={() => setMode('calibrate')}>
+              1. 軸を設定
+            </button>
+            <button
+              className={mode === 'collect' ? 'step active' : 'step'}
+              disabled={!transform}
+              onClick={() => setMode('collect')}
+            >
+              2. 点を取得
+            </button>
+          </div>
+
+          {mode === 'calibrate' && (
+            <div className="panel">
+              <p className="hint">
+                {!image
+                  ? 'まず画像を読み込んでください'
+                  : nextCalib
+                    ? `画像上で ${CALIB_LABEL[nextCalib]} をクリック：${CALIB_HINT[nextCalib]}`
+                    : '各点の値を入力してください'}
+              </p>
+              {CALIB_KEYS.map((k) => (
+                <div key={k} className={`calib-row ${nextCalib === k ? 'current' : ''}`}>
+                  <span className="calib-label">{CALIB_LABEL[k]}</span>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    placeholder="値"
+                    value={calibVal[k]}
+                    onChange={(e) => setCalibVal((v) => ({ ...v, [k]: e.target.value }))}
+                  />
+                  <span className={calibPx[k] ? 'calib-status done' : 'calib-status'}>{calibPx[k] ? '✓' : '—'}</span>
+                  {calibPx[k] && (
+                    <button
+                      className="link"
+                      onClick={() =>
+                        setCalibPx((c) => {
+                          const { [k]: _, ...rest } = c
+                          return rest
+                        })
+                      }
+                    >
+                      置き直す
+                    </button>
+                  )}
+                </div>
+              ))}
+              <div className="log-toggles">
+                <label><input type="checkbox" checked={logX} onChange={(e) => setLogX(e.target.checked)} /> X 対数軸</label>
+                <label><input type="checkbox" checked={logY} onChange={(e) => setLogY(e.target.checked)} /> Y 対数軸</label>
+              </div>
+              {calibError && <p className="error">{calibError}</p>}
+              <button className="btn primary block" disabled={!transform} onClick={() => setMode('collect')}>
+                点の取得へ進む →
+              </button>
+            </div>
+          )}
+
+          {mode === 'collect' && (
+            <div className="panel">
+              <SeriesBar
+                series={seriesList}
+                activeId={active.id}
+                onSelect={selectSeries}
+                onAdd={addSeries}
+                onRename={(id, name) => updateSeriesList((list) => renameSeries(list, id, name))}
+                onRemove={deleteSeries}
+              />
+              <div className="segmented">
+                <button
+                  className={method === 'auto' ? 'active' : ''}
+                  onClick={() => {
+                    setMethod('auto')
+                    setPicking(false)
+                  }}
+                >
+                  自動（色）
+                </button>
+                <button
+                  className={method === 'shape' ? 'active' : ''}
+                  onClick={() => {
+                    setMethod('shape')
+                    setPicking(false)
+                  }}
+                >
+                  自動（形）
+                </button>
+                <button
+                  className={method === 'manual' ? 'active' : ''}
+                  onClick={() => {
+                    setMethod('manual')
+                    setPicking(false)
+                  }}
+                >
+                  手動
+                </button>
+              </div>
+              {method === 'auto' ? (
+                <AutoExtractPanel
+                  settings={auto}
+                  onChange={setAuto}
+                  picking={picking}
+                  onTogglePicking={() => {
+                    setPicking((p) => !p)
+                    setDrawingExclude(false)
+                  }}
+                  onColorInput={chooseColor}
+                  onAutoTolerance={() => auto.color && chooseColor(auto.color)}
+                  regionControls={regionControls}
+                  matchCount={mask?.count ?? null}
+                  markerCount={detectedMarkers?.length ?? null}
+                  onExtract={runExtract}
+                />
+              ) : method === 'shape' ? (
+                <ShapeExtractPanel
+                  kind={shapeKind}
+                  onKindChange={(k) => {
+                    setShapeKind(k)
+                    setPicking(false)
+                  }}
+                  traced={{ segments: traces.length, points: tracedPoints.length }}
+                  spacing={traceSpacing}
+                  onSpacingChange={setTraceSpacing}
+                  onClearTraces={() => setTraces([])}
+                  picking={picking}
+                  onTogglePicking={() => {
+                    setPicking((p) => !p)
+                    setDrawingExclude(false)
+                  }}
+                  sample={
+                    shape && image
+                      ? { src: image.url, imageWidth: image.width, center: shape.center, radius: shape.template.radius }
+                      : null
+                  }
+                  threshold={shapeThreshold}
+                  onThresholdChange={setShapeThreshold}
+                  matchCount={shapeMatches?.length ?? null}
+                  regionControls={regionControls}
+                  onExtract={runShapeExtract}
+                />
+              ) : (
+                <p className="hint">グラフ上をクリックして点を追加。既存の点をクリックすると削除</p>
+              )}
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr><th>#</th><th>x</th><th>y</th><th /></tr>
+                  </thead>
+                  <tbody>
+                    {data.map((d, i) => (
+                      <tr
+                        key={i}
+                        ref={(el) => {
+                          rowRefs.current[i] = el
+                        }}
+                        className={i === hoveredIndex ? 'hovered' : undefined}
+                        onMouseEnter={() => setHovered({ index: i, from: 'table' })}
+                        onMouseLeave={() => setHovered(null)}
+                      >
+                        <td>{i + 1}</td>
+                        <td>{d.x.toPrecision(5)}</td>
+                        <td>{d.y.toPrecision(5)}</td>
+                        <td>
+                          <button className="link" onClick={() => removePoint(i)}>×</button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {data.length === 0 && <p className="muted">まだ点がありません</p>}
+              </div>
+              <div className="actions">
+                <button
+                  className="btn"
+                  disabled={!data.length}
+                  title="選択中の系列の x,y をコピー"
+                  onClick={async () => {
+                    await platform.copyText(toCsv(data))
+                    flash(`「${active.name}」をコピーしました`)
+                  }}
+                >
+                  コピー
+                </button>
+                <button
+                  className="btn primary"
+                  disabled={!totalPoints}
+                  title={seriesList.length > 1 ? '全系列を series,x,y 形式で保存' : 'x,y 形式で保存'}
+                  onClick={() => platform.saveTextFile(exportName, allSeriesCsv(), 'text/csv')}
+                >
+                  {seriesList.filter((s) => s.points.length).length > 1 ? 'CSV 保存（全系列）' : 'CSV 保存'}
+                </button>
+                <button className="btn ghost" disabled={!data.length} onClick={() => updatePoints(() => [])}>
+                  全消去
+                </button>
+                <button
+                  className="btn ghost"
+                  disabled={!seriesHistory.past.length}
+                  onClick={undoPoints}
+                  title="⌘Z / Ctrl+Z"
+                >
+                  元に戻す
+                </button>
+              </div>
+            </div>
+          )}
+        </aside>
+      </main>
+
+      {toast && <div className="toast">{toast}</div>}
+    </div>
+  )
+}
