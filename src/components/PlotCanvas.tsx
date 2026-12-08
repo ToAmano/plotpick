@@ -15,6 +15,8 @@ export interface Marker {
   dim?: boolean
   /** false ならホバー・クリックの対象にしない（選択中でない系列の点） */
   interactive?: boolean
+  /** 読み取った誤差棒の端（画像の座標） */
+  err?: { errTop?: number; errBottom?: number; errLeft?: number; errRight?: number }
 }
 
 interface Props {
@@ -299,6 +301,41 @@ export function PlotCanvas({
               <text x={m.pixel.x + 2.5 * r} y={m.pixel.y - 1.5 * r} fontSize={13 * s} strokeWidth={3 * s}>
                 {m.label}
               </text>
+            </g>
+          ) : m.kind === 'data' && m.err ? (
+            <g key={i} className="marker-err" style={m.color ? { stroke: m.color } : undefined}>
+              {(m.err.errTop !== undefined || m.err.errBottom !== undefined) && (
+                <line
+                  x1={m.pixel.x}
+                  x2={m.pixel.x}
+                  y1={m.err.errTop ?? m.pixel.y}
+                  y2={m.err.errBottom ?? m.pixel.y}
+                  strokeWidth={2 * s}
+                />
+              )}
+              {(m.err.errLeft !== undefined || m.err.errRight !== undefined) && (
+                <line
+                  y1={m.pixel.y}
+                  y2={m.pixel.y}
+                  x1={m.err.errLeft ?? m.pixel.x}
+                  x2={m.err.errRight ?? m.pixel.x}
+                  strokeWidth={2 * s}
+                />
+              )}
+              {[m.err.errTop, m.err.errBottom].map(
+                (y, k) => y !== undefined && <line key={`y${k}`} x1={m.pixel.x - r} x2={m.pixel.x + r} y1={y} y2={y} strokeWidth={2 * s} />,
+              )}
+              {[m.err.errLeft, m.err.errRight].map(
+                (x, k) => x !== undefined && <line key={`x${k}`} y1={m.pixel.y - r} y2={m.pixel.y + r} x1={x} x2={x} strokeWidth={2 * s} />,
+              )}
+              <circle
+                className="marker-data"
+                cx={m.pixel.x}
+                cy={m.pixel.y}
+                r={r}
+                strokeWidth={1.5 * s}
+                style={m.color ? { stroke: m.color } : undefined}
+              />
             </g>
           ) : m.kind === 'tick' ? (
             <circle key={i} className="marker-tick" cx={m.pixel.x} cy={m.pixel.y} r={r * 0.9} strokeWidth={1.5 * s} />

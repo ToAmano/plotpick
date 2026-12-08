@@ -13,6 +13,10 @@ import {
   type DetectedAxes,
   detectBars,
   detectMarkers,
+  type ErrorPixel,
+  hasErrorBars,
+  measureErrorBars,
+  toErrorDataPoint,
   findPeaks,
   type History,
   initHistory,
@@ -52,6 +56,7 @@ import { SeriesBar } from './components/SeriesBar'
 import { ZoomStage } from './components/ZoomStage'
 import { PdfPicker } from './components/PdfPicker'
 import { PanelBar } from './components/PanelBar'
+import { ErrorBarSelect, type ErrorBarMode } from './components/ErrorBarSelect'
 import { useI18n } from './i18n/context'
 import { LANGS, MESSAGES } from './i18n/messages'
 import { platform } from './platform'
@@ -204,6 +209,8 @@ export default function App() {
   const [excludes, setExcludes] = useState<Rect[]>([])
   const [exportFormat, setExportFormat] = useState<ExportFormat>('csv')
   const [interpolate, setInterpolate] = useState(false)
+  /** 散布図・マーカーの抽出で誤差棒も読むか */
+  const [errorBars, setErrorBars] = useState<ErrorBarMode>('off')
   /** パネルごとに自動検出した軸（見つからなければ null） */
   const [axesByPanel, setAxesByPanel] = useState<Record<string, DetectedAxes | null>>({})
   const axes = axesByPanel[panel.id] ?? null
@@ -295,7 +302,9 @@ export default function App() {
     }
   }, [calibPx, calibVal, logX, logY])
 
-  const data = useMemo(() => (transform ? points.map(transform) : []), [transform, points])
+  // 誤差棒を読んだ点は、その範囲も値に変換する
+  const data = useMemo(() => (transform ? points.map((p) => toErrorDataPoint(p, transform)) : []), [transform, points])
+  const showErrors = data.some((d) => d.yLow !== undefined || d.xLow !== undefined)
 
   const autoActive = mode === 'collect' && method === 'auto'
   const shapeActive = mode === 'collect' && method === 'shape'
@@ -384,8 +393,35 @@ export default function App() {
     [traces, traceSpacing],
   )
 
+  /**
+   * 誤差棒を読む（errorBars が off でなければ）。isInk は誤差棒の色のインクがあるか、
+   * radius はマーカーの半径（省略時は、中心を通るインクの短い方の向きの長さから推定する）
+   */
+  const withErrorBars = (pts: Pixel[], isInk: (x: number, y: number) => boolean, radius?: number): ErrorPixel[] => {
+    if (errorBars === 'off') return pts
+    const run = (p: Pixel, dx: number, dy: number) => {
+      let n = 0
+      while (n < 200 && isInk(Math.round(p.x) + dx * (n + 1), Math.round(p.y) + dy * (n + 1))) n++
+      return n
+    }
+    return pts.map((p) => {
+      const r = radius ?? Math.min(run(p, 1, 0) + run(p, -1, 0), run(p, 0, 1) + run(p, 0, -1)) / 2 + 1
+      return measureErrorBars(isInk, p, { radius: r, directions: errorBars })
+    })
+  }
+
   const runShapeExtract = () => {
-    const pts = shapeKind === 'markers' ? (shapeMatches ?? []).map(({ x, y }) => ({ x, y })) : tracedPoints
+    const found = (shapeMatches ?? []).map(({ x, y }) => ({ x, y }))
+    const pts =
+      shapeKind === 'markers'
+        ? ink && shape
+          ? withErrorBars(
+              found,
+              (x, y) => x >= 0 && y >= 0 && x < ink.width && y < ink.height && ink.data[y * ink.width + x] >= 0.35,
+              shape.template.radius,
+            )
+          : found
+        : tracedPoints
     if (!pts.length) return
     updatePoints(() => pts)
     flash(t.extracted(active.name, pts.length))
@@ -487,7 +523,11 @@ export default function App() {
 
   const runExtract = () => {
     if (!mask) return
-    const pts = auto.kind === 'line' ? traceLine(mask, auto.step) : (detectedMarkers ?? [])
+    const found = auto.kind === 'line' ? traceLine(mask, auto.step) : (detectedMarkers ?? [])
+    const pts =
+      auto.kind === 'points'
+        ? withErrorBars(found, (x, y) => x >= 0 && y >= 0 && x < mask.width && y < mask.height && mask.data[y * mask.width + x] === 1)
+        : found
     updatePoints(() => pts)
     flash(t.extracted(active.name, pts.length))
   }
@@ -564,6 +604,7 @@ export default function App() {
       kind: 'data' as const,
       color: SERIES_COLORS[active.color],
       highlight: i === hoveredIndex,
+      err: hasErrorBars(pixel) ? pixel : undefined,
     })),
   ]
 
@@ -575,7 +616,7 @@ export default function App() {
         const p = byId.get(panelOf(s, panels))!
         return {
           name: s.name,
-          points: p.transform ? s.points.map(p.transform) : [],
+          points: p.transform ? s.points.map((pt) => toErrorDataPoint(pt, p.transform!)) : [],
           ...(panels.length > 1 ? { panel: p.name } : {}),
         }
       }),
@@ -814,6 +855,7 @@ export default function App() {
                   onColorInput={chooseColor}
                   onAutoTolerance={() => auto.color && chooseColor(auto.color)}
                   regionControls={regionControls}
+                  errorBarControls={<ErrorBarSelect value={errorBars} onChange={setErrorBars} />}
                   matchCount={mask?.count ?? null}
                   markerCount={detectedMarkers?.length ?? null}
                   onExtract={runExtract}
@@ -843,6 +885,7 @@ export default function App() {
                   onThresholdChange={setShapeThreshold}
                   matchCount={shapeMatches?.length ?? null}
                   regionControls={regionControls}
+                  errorBarControls={<ErrorBarSelect value={errorBars} onChange={setErrorBars} />}
                   onExtract={runShapeExtract}
                 />
               ) : (
@@ -851,7 +894,7 @@ export default function App() {
               <div className="table-wrap">
                 <table>
                   <thead>
-                    <tr><th>#</th><th>x</th><th>y</th><th /></tr>
+                    <tr><th>#</th><th>x</th><th>y</th>{showErrors && <th title={t.errorRangeTitle}>{t.errorRange}</th>}<th /></tr>
                   </thead>
                   <tbody>
                     {data.map((d, i) => (
@@ -867,6 +910,12 @@ export default function App() {
                         <td>{i + 1}</td>
                         <td>{d.x.toPrecision(5)}</td>
                         <td>{d.y.toPrecision(5)}</td>
+                        {showErrors && (
+                          <td className="err-range">
+                            {d.yLow !== undefined && `${d.yLow.toPrecision(4)}–${d.yHigh!.toPrecision(4)}`}
+                            {d.xLow !== undefined && ` (x ${d.xLow.toPrecision(4)}–${d.xHigh!.toPrecision(4)})`}
+                          </td>
+                        )}
                         <td>
                           <button className="link" onClick={() => removePoint(i)}>×</button>
                         </td>

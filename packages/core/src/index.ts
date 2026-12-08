@@ -5,6 +5,7 @@
 export * from './axes.ts'
 export * from './bars.ts'
 export * from './calibration.ts'
+export * from './errorbars.ts'
 export * from './export.ts'
 export * from './extract.ts'
 export * from './history.ts'

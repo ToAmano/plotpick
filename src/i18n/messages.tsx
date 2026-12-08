@@ -148,6 +148,11 @@ export const en = {
   matchedPixels: (n: string): ReactNode => <>Matched pixels <strong>{n}</strong></>,
   markerCandidates: (n: number): ReactNode => <> · marker candidates {b(n)}</>,
   dimmedNote: 'Unmatched areas are dimmed',
+  errorBars: 'Error bars',
+  errorBarsTitle: 'Also read the error bars attached to each marker (their ends become low / high values)',
+  errorBarModes: { off: 'Don’t read', y: 'Vertical (y)', x: 'Horizontal (x)', both: 'Both' } satisfies Record<'off' | 'y' | 'x' | 'both', string>,
+  errorRange: 'Error',
+  errorRangeTitle: 'Range read from the error bars (low – high)',
   extract: 'Extract',
 
   // 対象範囲
@@ -310,6 +315,11 @@ export const ja: Messages = {
   matchedPixels: (n) => <>一致ピクセル <strong>{n}</strong></>,
   markerCandidates: (n) => <> ・ マーカー候補 {b(n)} 個</>,
   dimmedNote: '一致しない部分は薄く表示しています',
+  errorBars: '誤差棒',
+  errorBarsTitle: '各マーカーに付いた誤差棒も読む（端が下限・上限になる）',
+  errorBarModes: { off: '読まない', y: '縦（y）', x: '横（x）', both: '縦と横' },
+  errorRange: '誤差',
+  errorRangeTitle: '誤差棒から読んだ範囲（下限〜上限）',
   extract: '抽出する',
 
   restrictToAxes: '軸の範囲内だけを対象にする',

@@ -20,6 +20,8 @@ interface Props {
   onThresholdChange: (v: number) => void
   /** 見つかった候補の数 */
   matchCount: number | null
+  /** 誤差棒の設定 */
+  errorBarControls?: ReactNode
 
   // --- 線 ---
   /** たどった区間の数と、抽出される点の数 */
@@ -50,6 +52,8 @@ export function ShapeExtractPanel(props: Props) {
       </div>
 
       {kind === 'markers' ? <MarkerSection {...props} /> : <LineSection {...props} />}
+
+      {kind === 'markers' && props.errorBarControls}
 
       {regionControls}
 

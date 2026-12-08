@@ -5,6 +5,7 @@
  */
 import type { Pixel } from './calibration.ts'
 import type { Rect } from './extract.ts'
+import type { ErrorPixel } from './errorbars.ts'
 import { CALIB_KEYS, type CalibKey, type Panel } from './panel.ts'
 import { SERIES_COLORS, type Series } from './series.ts'
 
@@ -59,7 +60,19 @@ function parseSeries(v: unknown, i: number): Series {
   }
   if (!v.points.every(isPixel)) invalid(`series[${i}].points`)
   const color = isNum(v.color) && v.color >= 0 && v.color < SERIES_COLORS.length ? Math.floor(v.color) : i % SERIES_COLORS.length
-  const s: Series = { id: v.id, name: v.name, color, points: v.points.map((p) => ({ x: p.x, y: p.y })) }
+  const s: Series = {
+    id: v.id,
+    name: v.name,
+    color,
+    points: v.points.map((p) => {
+      const out: ErrorPixel = { x: p.x, y: p.y }
+      for (const k of ['errTop', 'errBottom', 'errLeft', 'errRight'] as const) {
+        const e = (p as unknown as Json)[k]
+        if (isNum(e)) out[k] = e
+      }
+      return out
+    }),
+  }
   if (typeof v.panelId === 'string') s.panelId = v.panelId
   return s
 }

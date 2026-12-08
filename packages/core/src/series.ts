@@ -3,14 +3,15 @@
  * 系列の一覧全体を 1 つの値として扱い、取り消し履歴（history.ts）に載せる。
  */
 import type { Pixel } from './calibration.ts'
+import type { ErrorPixel } from './errorbars.ts'
 
 export interface Series {
   id: string
   name: string
   /** SERIES_COLORS の添字 */
   color: number
-  /** 画像上のピクセル座標 */
-  points: Pixel[]
+  /** 画像上のピクセル座標（誤差棒を読んだ点は、その端の位置も持つ） */
+  points: ErrorPixel[]
   /** 属するパネル（panel.ts）。無ければ先頭のパネル */
   panelId?: string
 }

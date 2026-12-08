@@ -30,6 +30,8 @@ interface Props {
   onAutoTolerance: () => void
   /** 対象範囲の設定（RegionControls） */
   regionControls: ReactNode
+  /** 誤差棒の設定（散布図のときだけ表示） */
+  errorBarControls?: ReactNode
   matchCount: number | null
   /** 散布図・棒グラフで検出されるマーカー・棒の数（プレビュー） */
   markerCount: number | null
@@ -44,6 +46,7 @@ export function AutoExtractPanel({
   onColorInput,
   onAutoTolerance,
   regionControls,
+  errorBarControls,
   matchCount,
   markerCount,
   onExtract,
@@ -153,6 +156,8 @@ export function AutoExtractPanel({
           />
         </label>
       )}
+
+      {settings.kind === 'points' && errorBarControls}
 
       {regionControls}
 

@@ -114,6 +114,10 @@ export function createServer(): McpServer {
         tolerance: z.number().min(1).max(200).optional().describe('Color distance tolerance (RGB). Omit to choose automatically'),
         step: z.number().min(1).max(200).optional().describe('Line: spacing between points in pixels (default 8)'),
         min_area: z.number().min(1).optional().describe('Markers: ignore blobs smaller than this (px², default 6)'),
+        error_bars: z
+          .enum(['y', 'x', 'both'])
+          .optional()
+          .describe('Markers: also read error bars of the same color (adds yLow/yHigh or xLow/xHigh). Use x/both only if the chart has horizontal error bars'),
         region,
         exclude,
       },
@@ -136,6 +140,7 @@ export function createServer(): McpServer {
         calibration,
         sample: pixel.describe('Pixel position of one example marker'),
         threshold: z.number().min(0.5).max(0.98).optional().describe('Match threshold (default 0.8)'),
+        error_bars: z.enum(['y', 'x', 'both']).optional().describe('Also read error bars attached to each marker'),
         region,
         exclude,
       },

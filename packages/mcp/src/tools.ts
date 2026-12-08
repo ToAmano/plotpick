@@ -14,6 +14,9 @@ import {
   detectAxes,
   detectBars,
   detectMarkers,
+  type ErrorPixel,
+  measureErrorBars,
+  toErrorDataPoint,
   findPeaks,
   hexToRgb,
   inkMap,
@@ -86,6 +89,11 @@ export interface ExtractedPoint {
   /** データ座標 */
   x: number
   y: number
+  /** 誤差棒を読んだとき: 下限・上限 */
+  yLow?: number
+  yHigh?: number
+  xLow?: number
+  xHigh?: number
   /** 画像上の位置（preview に渡すと確認できる） */
   px: number
   py: number
@@ -116,11 +124,13 @@ function resolveRegion(key: string, img: PixelBuffer, region: RegionInput | unde
   return { x0: Math.min(...xs) - m, y0: Math.min(...ys) - m, x1: Math.max(...xs) + m, y1: Math.max(...ys) + m }
 }
 
-function finish(pixels: Pixel[], c: CalibrationInput): ExtractResult {
+function finish(pixels: ErrorPixel[], c: CalibrationInput): ExtractResult {
   const t = buildTransform(toCalibration(c))
   const points = pixels.map((p) => {
-    const d = t(p)
-    return { x: round(d.x), y: round(d.y), px: round1(p.x), py: round1(p.y) }
+    const d = toErrorDataPoint(p, t)
+    const out: ExtractedPoint = { x: round(d.x), y: round(d.y), px: round1(p.x), py: round1(p.y) }
+    for (const k of ['yLow', 'yHigh', 'xLow', 'xHigh'] as const) if (d[k] !== undefined) out[k] = round(d[k]!)
+    return out
   })
   return { count: points.length, points, csv: seriesToCsv([{ name: 'data', points }]) }
 }
@@ -253,6 +263,21 @@ export interface ExtractByColorInput extends ExtractCommon {
   step?: number
   /** 散布図: これより小さい塊は無視（px²） */
   min_area?: number
+  /** 散布図: 誤差棒も読む（y = 縦、x = 横、both） */
+  error_bars?: 'y' | 'x' | 'both'
+}
+
+/** マーカーごとに誤差棒を読む。radius 省略時は、中心を通るインクの短い方の向きから推定する */
+function readErrorBars(pixels: Pixel[], isInk: (x: number, y: number) => boolean, dirs: 'y' | 'x' | 'both', radius?: number): ErrorPixel[] {
+  const run = (p: Pixel, dx: number, dy: number) => {
+    let n = 0
+    while (n < 200 && isInk(Math.round(p.x) + dx * (n + 1), Math.round(p.y) + dy * (n + 1))) n++
+    return n
+  }
+  return pixels.map((p) => {
+    const r = radius ?? Math.min(run(p, 1, 0) + run(p, -1, 0), run(p, 0, 1) + run(p, 0, -1)) / 2 + 1
+    return measureErrorBars(isInk, p, { radius: r, directions: dirs })
+  })
 }
 
 export async function extractByColorTool(
@@ -269,7 +294,11 @@ export async function extractByColorTool(
     const pixels = detectBars(mask, { orientation }).map((b) => b.value)
     return { kind, orientation, tolerance: Math.round(tolerance), ...finish(pixels, input.calibration) }
   }
-  const pixels = kind === 'line' ? traceLine(mask, input.step ?? 8) : detectMarkers(mask, { minArea: input.min_area ?? 6 })
+  let pixels: ErrorPixel[] = kind === 'line' ? traceLine(mask, input.step ?? 8) : detectMarkers(mask, { minArea: input.min_area ?? 6 })
+  if (kind === 'points' && input.error_bars) {
+    const inMask = (x: number, y: number) => x >= 0 && y >= 0 && x < mask.width && y < mask.height && mask.data[y * mask.width + x] === 1
+    pixels = readErrorBars(pixels, inMask, input.error_bars)
+  }
   return { kind, tolerance: Math.round(tolerance), ...finish(pixels, input.calibration) }
 }
 
@@ -280,6 +309,8 @@ export interface FindMarkersInput extends ExtractCommon {
   sample: Pixel
   /** 一致度のしきい値（0.5〜0.98。高いほど厳しい） */
   threshold?: number
+  /** 誤差棒も読む（y = 縦、x = 横、both） */
+  error_bars?: 'y' | 'x' | 'both'
 }
 
 export async function findMarkersTool(input: FindMarkersInput): Promise<ExtractResult & { marker_radius: number; sample_center: Pixel }> {
@@ -288,7 +319,11 @@ export async function findMarkersTool(input: FindMarkersInput): Promise<ExtractR
   const ink = inkMap(img, backgroundColor(img))
   const { template, center } = buildTemplate(ink, input.sample, region, input.exclude ?? [])
   const matches = findPeaks(matchTemplate(ink, template, region, input.exclude ?? []), template, input.threshold ?? 0.8)
-  const pixels = matches.map(({ x, y }) => ({ x, y })).sort((a, b) => a.x - b.x)
+  let pixels: ErrorPixel[] = matches.map(({ x, y }) => ({ x, y })).sort((a, b) => a.x - b.x)
+  if (input.error_bars) {
+    const isInk = (x: number, y: number) => x >= 0 && y >= 0 && x < ink.width && y < ink.height && ink.data[y * ink.width + x] >= 0.35
+    pixels = readErrorBars(pixels, isInk, input.error_bars, template.radius)
+  }
   return {
     marker_radius: round1(template.radius),
     sample_center: { x: round1(center.x), y: round1(center.y) },

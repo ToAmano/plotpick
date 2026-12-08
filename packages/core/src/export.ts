@@ -1,4 +1,5 @@
 import type { DataPoint } from './calibration.ts'
+import type { ErrorDataPoint } from './errorbars.ts'
 
 export function toCsv(points: DataPoint[], header: [string, string] = ['x', 'y']): string {
   const rows = points.map((p) => `${format(p.x)},${format(p.y)}`)
@@ -17,7 +18,8 @@ function field(s: string, delimiter = ','): string {
 
 export interface NamedSeries {
   name: string
-  points: DataPoint[]
+  /** 誤差棒を読んだ点は yLow / yHigh（xLow / xHigh）も持つ */
+  points: ErrorDataPoint[]
   /** 1 枚に複数のグラフがある図で、どのパネルの系列か。いずれかの系列にあれば panel の列を加える */
   panel?: string
 }
@@ -41,27 +43,42 @@ export interface TableOptions {
   interpolate?: boolean
 }
 
+/** 誤差の列（どれかの点が持っている列だけ） */
+const ERROR_COLUMNS = [
+  ['y_low', 'yLow'],
+  ['y_high', 'yHigh'],
+  ['x_low', 'xLow'],
+  ['x_high', 'xHigh'],
+] as const
+
 /** 系列を表（CSV / TSV）にする */
 export function seriesToTable(series: NamedSeries[], opts: TableOptions): string {
   const d = opts.delimiter
   const nonEmpty = series.filter((s) => s.points.length)
   const lines = (rows: string[][]) => rows.map((r) => r.join(d)).join('\n') + '\n'
-  const withPanel = nonEmpty.some((s) => s.panel !== undefined)
-  if (withPanel && opts.layout === 'long') {
-    return lines([
-      ['panel', 'series', 'x', 'y'],
-      ...nonEmpty.flatMap((s) => s.points.map((p) => [field(s.panel ?? '', d), field(s.name, d), format(p.x), format(p.y)])),
-    ])
-  }
-  if (nonEmpty.length <= 1 && opts.layout === 'long') {
-    return lines([['x', 'y'], ...(nonEmpty[0]?.points ?? []).map((p) => [format(p.x), format(p.y)])])
-  }
   if (opts.layout === 'long') {
+    // 誤差棒を読んだ点があれば、その列を足す（無い点は空欄）
+    const errCols = ERROR_COLUMNS.filter(([, k]) => nonEmpty.some((s) => s.points.some((p) => p[k] !== undefined)))
+    const errCells = (p: ErrorDataPoint) => errCols.map(([, k]) => (p[k] === undefined ? '' : format(p[k]!)))
+    const header = [...errCols.map(([h]) => h)]
+    const withPanel = nonEmpty.some((s) => s.panel !== undefined)
+    if (withPanel) {
+      return lines([
+        ['panel', 'series', 'x', 'y', ...header],
+        ...nonEmpty.flatMap((s) =>
+          s.points.map((p) => [field(s.panel ?? '', d), field(s.name, d), format(p.x), format(p.y), ...errCells(p)]),
+        ),
+      ])
+    }
+    if (nonEmpty.length <= 1) {
+      return lines([['x', 'y', ...header], ...(nonEmpty[0]?.points ?? []).map((p) => [format(p.x), format(p.y), ...errCells(p)])])
+    }
     return lines([
-      ['series', 'x', 'y'],
-      ...nonEmpty.flatMap((s) => s.points.map((p) => [field(s.name, d), format(p.x), format(p.y)])),
+      ['series', 'x', 'y', ...header],
+      ...nonEmpty.flatMap((s) => s.points.map((p) => [field(s.name, d), format(p.x), format(p.y), ...errCells(p)])),
     ])
   }
+  const withPanel = nonEmpty.some((s) => s.panel !== undefined)
   const xs = mergeXs(nonEmpty)
   const columns = nonEmpty.map((s) => valuesAt(s.points, xs, !!opts.interpolate))
   return lines([
@@ -103,7 +120,11 @@ export function seriesToJson(series: NamedSeries[]): string {
           .map((s) => ({
             ...(s.panel !== undefined ? { panel: s.panel } : {}),
             name: s.name,
-            points: s.points.map((p) => ({ x: round(p.x), y: round(p.y) })),
+            points: s.points.map((p) => {
+              const out: ErrorDataPoint = { x: round(p.x), y: round(p.y) }
+              for (const [, k] of ERROR_COLUMNS) if (p[k] !== undefined) out[k] = round(p[k]!)
+              return out
+            }),
           })),
       },
       null,

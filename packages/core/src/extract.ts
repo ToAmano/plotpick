@@ -350,12 +350,13 @@ export function classifyMask(mask: Mask): MaskKind | null {
   const wide = blobs.filter((b) => b.bbox.x1 - b.bbox.x0 > span * 0.25)
   if (wide.reduce((s, b) => s + b.area, 0) > total * 0.5) return 'line'
 
-  // まとまった塊（縦横比 2.5 以下、全体幅の 8% 以下）
+  // まとまった塊（縦横比 2.5 以下、全体幅の 8% 以下）。
+  // 縦に長い細い塊は、誤差棒の付いたマーカーとして数える（破線の切れ端は横に長いので含まれない）
   const compact = blobs.filter((b) => {
     const w = b.bbox.x1 - b.bbox.x0
     const h = b.bbox.y1 - b.bbox.y0
     const aspect = Math.max(w, h) / Math.max(1, Math.min(w, h))
-    return aspect <= 2.5 && w <= span * 0.08
+    return w <= span * 0.08 && (aspect <= 2.5 || h > w)
   })
   if (compact.length >= 3 && compact.reduce((s, b) => s + b.area, 0) > total * 0.6) return 'points'
   return 'line'
