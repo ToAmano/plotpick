@@ -2,7 +2,7 @@
  * 系列（データ系列）の管理。純粋関数のみ。
  * 系列の一覧全体を 1 つの値として扱い、取り消し履歴（history.ts）に載せる。
  */
-import type { Pixel } from './calibration'
+import type { Pixel } from './calibration.ts'
 
 export interface Series {
   id: string

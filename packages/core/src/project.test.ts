@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isProjectFileName, parseProject, ProjectError, serializeProject, type ProjectData } from './project'
+import { isProjectFileName, parseProject, ProjectError, serializeProject, type ProjectData } from './project.ts'
 
 const sample: ProjectData = {
   image: { name: 'fig2.png', dataUrl: 'data:image/png;base64,iVBORw0KGgo=' },

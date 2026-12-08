@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { commit, initHistory, undo } from './history'
+import { commit, initHistory, undo } from './history.ts'
 
 describe('history', () => {
   it('commit した順に undo で戻れる', () => {

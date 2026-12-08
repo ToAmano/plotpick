@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildTransform, CalibrationError, type Calibration } from './calibration'
+import { buildTransform, CalibrationError, type Calibration } from './calibration.ts'
 
 // 典型的なグラフ画像: 原点 (100, 400)、x: 0→10 が 100→500px、y: 0→100 が 400→100px
 const linear: Calibration = {

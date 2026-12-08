@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { isProjectFileName } from '../core/project'
+import { isProjectFileName } from '@plotpick/core'
 
 export interface LoadedImage {
   url: string

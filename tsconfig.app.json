@@ -20,7 +20,10 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "erasableSyntaxOnly": true,
-    "noFallthroughCasesInSwitch": true
+    "noFallthroughCasesInSwitch": true,
+
+    /* Web アプリは packages/core のソースを直接参照する（vite.config.ts の alias と同じ） */
+    "paths": { "@plotpick/core": ["./packages/core/src/index.ts"] }
   },
   "include": ["src"]
 }

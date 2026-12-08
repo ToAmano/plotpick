@@ -9,9 +9,9 @@
  * - 破線の途切れは、同じ向きのまま先まで探して飛び越える
  * - 横方向のずれを小さく制限し、すぐ隣を平行に走る別の線に飛び移らないようにする
  */
-import type { Pixel } from './calibration'
-import type { Rect } from './extract'
-import type { InkMap } from './template'
+import type { Pixel } from './calibration.ts'
+import type { Rect } from './extract.ts'
+import type { InkMap } from './template.ts'
 
 const INK_ON = 0.35
 /** 交差点・マーカーの上を直進で通り抜けられる長さ（px） */

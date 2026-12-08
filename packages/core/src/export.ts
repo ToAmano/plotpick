@@ -1,4 +1,4 @@
-import type { DataPoint } from './calibration'
+import type { DataPoint } from './calibration.ts'
 
 export function toCsv(points: DataPoint[], header: [string, string] = ['x', 'y']): string {
   const rows = points.map((p) => `${format(p.x)},${format(p.y)}`)

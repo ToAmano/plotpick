@@ -6,7 +6,7 @@
  *                  直前の点に最も近いランの中心を線の位置とする。
  *                  step 列ごとに平均してノイズを抑えた点列を返す。
  */
-import type { Pixel } from './calibration'
+import type { Pixel } from './calibration.ts'
 
 export interface RGB {
   r: number

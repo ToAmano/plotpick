@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { SERIES_COLORS, type Series } from '../core/series'
+import { SERIES_COLORS, type Series } from '@plotpick/core'
 import { useI18n } from '../i18n/context'
 
 interface Props {

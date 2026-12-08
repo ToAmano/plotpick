@@ -17,8 +17,8 @@
  *   matchTemplate  : 画像全体の一致度マップを作る
  *   findPeaks      : 一致度マップからマーカー位置を取り出す
  */
-import type { Pixel } from './calibration'
-import type { PixelBuffer, Rect, RGB } from './extract'
+import type { Pixel } from './calibration.ts'
+import type { PixelBuffer, Rect, RGB } from './extract.ts'
 
 export interface InkMap {
   width: number

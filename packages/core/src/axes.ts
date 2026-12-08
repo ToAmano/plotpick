@@ -7,8 +7,8 @@
  *
  * 目盛りの数値（文字）は読まない。値は利用者（MCP 経由なら AI）が入力する。
  */
-import type { Pixel } from './calibration'
-import type { InkMap } from './template'
+import type { Pixel } from './calibration.ts'
+import type { InkMap } from './template.ts'
 
 export interface DetectedAxis {
   /** 軸の線の位置（X 軸なら y 座標、Y 軸なら x 座標） */

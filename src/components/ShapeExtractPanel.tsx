@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import type { Pixel } from '../core/calibration'
+import type { Pixel } from '@plotpick/core'
 import { useI18n } from '../i18n/context'
 
 export type ShapeKind = 'markers' | 'line'

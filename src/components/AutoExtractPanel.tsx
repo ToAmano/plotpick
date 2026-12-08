@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { hexToRgb, rgbToHex, type RGB } from '../core/extract'
+import { hexToRgb, rgbToHex, type RGB } from '@plotpick/core'
 import { useI18n } from '../i18n/context'
 
 export type ExtractKind = 'line' | 'points'

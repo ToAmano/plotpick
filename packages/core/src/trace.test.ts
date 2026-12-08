@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import type { Pixel } from './calibration'
-import type { PixelBuffer, RGB } from './extract'
-import { inkMap } from './template'
-import { resamplePath, traceFromSeed } from './trace'
+import type { Pixel } from './calibration.ts'
+import type { PixelBuffer, RGB } from './extract.ts'
+import { inkMap } from './template.ts'
+import { resamplePath, traceFromSeed } from './trace.ts'
 
 const DARK: RGB = { r: 47, g: 52, b: 63 }
 const INK: RGB = { r: 217, g: 222, b: 232 }

@@ -3,9 +3,9 @@
  * 画像は data URL で埋め込み、1 ファイルで完結させる（JSON）。
  * 形式を変えるときは VERSION を上げ、parseProject で古い形式を読み替える。
  */
-import type { Pixel } from './calibration'
-import type { Rect } from './extract'
-import { SERIES_COLORS, type Series } from './series'
+import type { Pixel } from './calibration.ts'
+import type { Rect } from './extract.ts'
+import { SERIES_COLORS, type Series } from './series.ts'
 
 export const PROJECT_EXTENSION = '.plotpick'
 const APP = 'plotpick'

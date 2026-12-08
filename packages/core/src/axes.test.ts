@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { detectAxes } from './axes'
-import type { InkMap } from './template'
+import { detectAxes } from './axes.ts'
+import type { InkMap } from './template.ts'
 
 /** 白地の図を InkMap として直接描くための小道具 */
 function canvas(width: number, height: number) {

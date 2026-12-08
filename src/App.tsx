@@ -1,15 +1,47 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { buildTransform, CalibrationError, type Pixel, type Transform } from './core/calibration'
-import { seriesToCsv, toCsv } from './core/export'
 import {
+  backgroundColor,
+  buildTemplate,
+  buildTransform,
+  CalibrationError,
+  classifyMask,
+  colorMask,
+  commit,
   createSeries,
+  detectAxes,
+  type DetectedAxes,
+  detectMarkers,
+  findPeaks,
+  type History,
+  initHistory,
+  inkMap,
+  type Mask,
+  matchTemplate,
+  parseProject,
+  type Pixel,
+  PROJECT_EXTENSION,
+  type ProjectData,
+  ProjectError,
+  type Rect,
   relabelDefaultNames,
   removeSeries,
   renameSeries,
-  SERIES_COLORS,
-  updateSeriesPoints,
+  resamplePath,
+  type RGB,
+  sampleColor,
+  serializeProject,
   type Series,
-} from './core/series'
+  SERIES_COLORS,
+  seriesToCsv,
+  suggestTolerance,
+  type Template,
+  toCsv,
+  traceFromSeed,
+  traceLine,
+  type Transform,
+  undo,
+  updateSeriesPoints,
+} from '@plotpick/core'
 import { SeriesBar } from './components/SeriesBar'
 import { ZoomStage } from './components/ZoomStage'
 import { useI18n } from './i18n/context'
@@ -17,26 +49,9 @@ import { LANGS, MESSAGES } from './i18n/messages'
 import { platform } from './platform'
 import { PlotCanvas, type Marker } from './components/PlotCanvas'
 import { imageToDataUrl, useImageInput } from './hooks/useImageInput'
-import { parseProject, PROJECT_EXTENSION, ProjectError, serializeProject, type ProjectData } from './core/project'
-import { commit, initHistory, undo, type History } from './core/history'
 import { AutoExtractPanel, type AutoExtractSettings } from './components/AutoExtractPanel'
 import { ShapeExtractPanel, type ShapeKind } from './components/ShapeExtractPanel'
-import { resamplePath, traceFromSeed } from './core/trace'
 import { RegionControls } from './components/RegionControls'
-import { buildTemplate, findPeaks, inkMap, matchTemplate, type Template } from './core/template'
-import { detectAxes, type DetectedAxes } from './core/axes'
-import {
-  backgroundColor,
-  classifyMask,
-  colorMask,
-  detectMarkers,
-  sampleColor,
-  suggestTolerance,
-  traceLine,
-  type Mask,
-  type Rect,
-  type RGB,
-} from './core/extract'
 
 /**
  * プレビュー用レイヤー: 一致したピクセルは元の色のまま、それ以外は画像の背景色で薄める。

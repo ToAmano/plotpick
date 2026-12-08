@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
-import type { Pixel } from '../core/calibration'
-import type { Rect } from '../core/extract'
+import type { Pixel, Rect } from '@plotpick/core'
 import { useI18n } from '../i18n/context'
 
 export interface Marker {

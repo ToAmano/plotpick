@@ -3,7 +3,7 @@
  * 数値などを埋め込む文言は関数にする。太字などの装飾を含むものは ReactNode を返す。
  */
 import type { ReactNode } from 'react'
-import type { ProjectErrorCode } from '../core/project'
+import type { ProjectErrorCode } from '@plotpick/core'
 
 export type Lang = 'en' | 'ja'
 export const LANGS: { id: Lang; label: string }[] = [

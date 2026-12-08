@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { PixelBuffer, RGB } from './extract'
-import { buildTemplate, estimateMarker, findPeaks, inkMap, matchTemplate } from './template'
+import type { PixelBuffer, RGB } from './extract.ts'
+import { buildTemplate, estimateMarker, findPeaks, inkMap, matchTemplate } from './template.ts'
 
 const DARK: RGB = { r: 47, g: 52, b: 63 }
 const INK: RGB = { r: 217, g: 222, b: 232 }

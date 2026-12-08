@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { seriesToCsv } from './export'
+import { seriesToCsv } from './export.ts'
 import {
   createSeries,
   relabelDefaultNames,
@@ -7,7 +7,7 @@ import {
   renameSeries,
   updateSeriesPoints,
   type Series,
-} from './series'
+} from './series.ts'
 
 describe('series', () => {
   it('名前と色が重ならない系列を作る', () => {

@@ -12,7 +12,7 @@ import {
   traceLine,
   type PixelBuffer,
   type RGB,
-} from './extract'
+} from './extract.ts'
 
 const WHITE: RGB = { r: 255, g: 255, b: 255 }
 const RED: RGB = { r: 220, g: 20, b: 20 }
