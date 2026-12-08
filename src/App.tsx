@@ -525,6 +525,9 @@ export default function App() {
                 mode === 'collect' ? (i) => setHovered(i === null ? null : { index: i, from: 'canvas' }) : undefined
               }
               onPointClick={mode === 'collect' ? removePoint : undefined}
+              onPointMove={
+                mode === 'collect' ? (i, to) => updatePoints((ps) => ps.map((p, j) => (j === i ? to : p))) : undefined
+              }
             />
           ) : (
             <div className="empty">

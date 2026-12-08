@@ -184,6 +184,8 @@ tbody tr.hovered td { background: color-mix(in srgb, #f59e0b 16%, transparent); 
 
 /* --- 画像上の点ホバー → 一覧と連動 --- */
 .plot-canvas.over-point { cursor: pointer; }
+.plot-canvas.movable { cursor: grab; }
+.plot-canvas.dragging-point { cursor: grabbing; }
 .point-tip {
   position: absolute; z-index: 11; pointer-events: none; white-space: nowrap; line-height: 1.4;
   font-size: 12px; padding: 3px 8px; border-radius: 6px;

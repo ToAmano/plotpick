@@ -63,7 +63,7 @@ export const en = {
   methodColor: 'Auto (color)',
   methodShape: 'Auto (shape)',
   methodManual: 'Manual',
-  manualHint: 'Click the chart to add a point. Click an existing point to delete it.',
+  manualHint: 'Click the chart to add a point. Click an existing point to delete it, or drag it to move it.',
   noPoints: 'No points yet',
   copy: 'Copy',
   copyTitle: 'Copy x,y of the selected series',
@@ -76,7 +76,7 @@ export const en = {
   undo: 'Undo',
   extracted: (name: string, n: number) => `Extracted ${n} points into “${name}”`,
   lineNotFound: 'No line found. Click on a line.',
-  pointTip: (n: number) => `#${n} · click to delete`,
+  pointTip: (n: number) => `#${n} · click to delete, drag to move`,
 
   // 系列
   seriesBase: 'Series',
@@ -187,7 +187,7 @@ export const ja: Messages = {
   methodColor: '自動（色）',
   methodShape: '自動（形）',
   methodManual: '手動',
-  manualHint: 'グラフ上をクリックして点を追加。既存の点をクリックすると削除',
+  manualHint: 'グラフ上をクリックして点を追加。既存の点はクリックで削除、ドラッグで移動',
   noPoints: 'まだ点がありません',
   copy: 'コピー',
   copyTitle: '選択中の系列の x,y をコピー',
@@ -200,7 +200,7 @@ export const ja: Messages = {
   undo: '元に戻す',
   extracted: (name, n) => `「${name}」に ${n} 点を抽出しました`,
   lineNotFound: '線が見つかりませんでした。線の上をクリックしてください',
-  pointTip: (n) => `#${n}・クリックで削除`,
+  pointTip: (n) => `#${n}・クリックで削除、ドラッグで移動`,
 
   seriesBase: '系列',
   seriesList: '系列',

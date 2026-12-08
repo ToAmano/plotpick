@@ -41,6 +41,8 @@ interface Props {
    */
   onHoverPoint?: (index: number | null) => void
   onPointClick?: (index: number) => void
+  /** 抽出済みの点をドラッグで動かしたとき（離した時点で 1 回だけ呼ぶ） */
+  onPointMove?: (index: number, to: Pixel) => void
   /** 抽出前の候補（点線の円で表示）。radius は元画像ピクセル */
   preview?: { points: Pixel[]; radius: number } | null
   /** たどった線（オレンジの折れ線で表示） */
@@ -51,6 +53,8 @@ interface Props {
 
 /** 点の当たり判定の半径（表示ピクセル） */
 const HIT_RADIUS = 9
+/** これ以上動かしたらクリックではなくドラッグとみなす（表示ピクセル） */
+const DRAG_THRESHOLD = 3
 /** 吸い付きの半径（表示ピクセル） */
 const SNAP_RADIUS = 12
 
@@ -76,6 +80,7 @@ export function PlotCanvas({
   onRect,
   onHoverPoint,
   onPointClick,
+  onPointMove,
   preview,
   snapTargets = [],
   previewPaths = [],
@@ -87,6 +92,8 @@ export function PlotCanvas({
   const [dragStart, setDragStart] = useState<Pixel | null>(null)
   const suppressClick = useRef(false)
   const [hit, setHit] = useState<number | null>(null)
+  /** 点のドラッグ中: どの点を、どこから（表示座標）、今どこへ（元画像座標） */
+  const [pointDrag, setPointDrag] = useState<{ index: number; start: Pixel; at: Pixel; moved: boolean } | null>(null)
 
   // 表示サイズを監視し、マーカーの見た目の大きさを一定に保つ
   useEffect(() => {
@@ -137,8 +144,22 @@ export function PlotCanvas({
   }
 
   const dragRect = dragStart && hover ? normRect(dragStart, hover.img) : null
+  const dragging = !!pointDrag?.moved
 
-  const className = ['plot-canvas', picking && 'picking', drawing && 'drawing', hit !== null && 'over-point']
+  // ドラッグ中の点は、カーソルの位置に描く（点の番号は findHit と同じく、操作できる data の点だけを数える）
+  const dataPositions = markers.flatMap((m, i) => (m.kind === 'data' && m.interactive !== false ? [i] : []))
+  const draggedAt = dragging && pointDrag ? dataPositions[pointDrag.index] : -1
+  const shownMarkers =
+    draggedAt < 0 ? markers : markers.map((m, i) => (i === draggedAt ? { ...m, pixel: pointDrag!.at, highlight: true } : m))
+
+  const className = [
+    'plot-canvas',
+    picking && 'picking',
+    drawing && 'drawing',
+    hit !== null && 'over-point',
+    hit !== null && onPointMove && 'movable',
+    dragging && 'dragging-point',
+  ]
     .filter(Boolean)
     .join(' ')
 
@@ -150,14 +171,38 @@ export function PlotCanvas({
         if (drawing) {
           e.preventDefault()
           setDragStart(locate(e).img)
+          return
+        }
+        if (!onPointMove) return
+        const loc = locate(e)
+        const h = findHit(loc.img)
+        if (h !== null) {
+          e.preventDefault()
+          setPointDrag({ index: h, start: loc.screen, at: loc.img, moved: false })
         }
       }}
       onMouseMove={(e) => {
         const loc = locate(e)
         setHover(loc)
+        if (pointDrag) {
+          const moved =
+            pointDrag.moved ||
+            Math.hypot(loc.screen.x - pointDrag.start.x, loc.screen.y - pointDrag.start.y) >= DRAG_THRESHOLD
+          setPointDrag({ ...pointDrag, at: loc.img, moved })
+          return
+        }
         updateHit(dragStart ? null : findHit(loc.img))
       }}
       onMouseUp={(e) => {
+        if (pointDrag) {
+          // 動かしていなければ、続く click でいつもどおり削除になる
+          if (pointDrag.moved) {
+            suppressClick.current = true
+            onPointMove?.(pointDrag.index, locate(e).img)
+          }
+          setPointDrag(null)
+          return
+        }
         if (!dragStart) return
         const rect = normRect(dragStart, locate(e).img)
         setDragStart(null)
@@ -169,6 +214,7 @@ export function PlotCanvas({
       onMouseLeave={() => {
         setHover(null)
         setDragStart(null)
+        setPointDrag(null)
         updateHit(null)
       }}
       onClick={(e) => {
@@ -246,7 +292,7 @@ export function PlotCanvas({
             strokeDasharray={`${3 * s} ${2.5 * s}`}
           />
         ))}
-        {markers.map((m, i) =>
+        {shownMarkers.map((m, i) =>
           m.kind === 'calib' ? (
             <g key={i} className="marker-calib">
               <line x1={m.pixel.x - 2 * r} y1={m.pixel.y} x2={m.pixel.x + 2 * r} y2={m.pixel.y} strokeWidth={1.5 * s} />
@@ -270,7 +316,7 @@ export function PlotCanvas({
           ),
         )}
         {/* 強調表示は最前面に描く */}
-        {markers
+        {shownMarkers
           .filter((m) => m.highlight)
           .map((m, i) => (
             <g key={`hl-${i}`} className="marker-highlight">
@@ -284,13 +330,13 @@ export function PlotCanvas({
           ))}
       </svg>
 
-      {hover && hit !== null && (
+      {hover && hit !== null && !dragging && (
         <div className="point-tip" style={{ left: hover.screen.x + 14, top: hover.screen.y + 14 }}>
           {t.pointTip(hit + 1)}
         </div>
       )}
 
-      {hover && !dragStart && hit === null && (
+      {hover && !dragStart && (hit === null || dragging) && (
         <div
           className="loupe"
           style={{
