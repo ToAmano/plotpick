@@ -27,6 +27,7 @@ packages/
     src/export.ts        CSV 出力（複数系列は series,x,y 形式）
     src/project.ts       プロジェクトファイル（.plotpick: 画像・軸・系列を 1 つの JSON に保存し、再開する）
     src/node.ts          Node 専用: PNG / JPEG ファイルの読み込み（@plotpick/core/node）
+  mcp/           @plotpick/mcp: MCP サーバー（stdio）。AI から画像の軸検出・抽出・CSV 出力を使う（packages/mcp/README.md）
 src/             Web アプリ（React）
   i18n/          表示言語（英語・日本語）。messages.tsx に文言。既定は英語、選択はブラウザに保存
   platform/      Web / Mac アプリで実装が変わる処理（ファイル保存・クリップボード）

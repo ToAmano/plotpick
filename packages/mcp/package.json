@@ -1,0 +1,32 @@
+{
+  "name": "@plotpick/mcp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MCP server for PlotPick: detect chart axes and extract numeric data from chart images on disk.",
+  "type": "module",
+  "bin": {
+    "plotpick-mcp": "./dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/server.d.ts",
+      "default": "./dist/server.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/cli.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@plotpick/core": "*",
+    "pngjs": "^7.0.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/pngjs": "^6.0.5"
+  }
+}

@@ -1,0 +1,196 @@
+/**
+ * PlotPick の MCP サーバー（stdio）。
+ * 画像は手元のファイルから読み、外部には送らない。
+ * AI は画像を見て「目盛りの数値」「どの色・どの線が何の系列か」を判断し、
+ * ピクセル単位の検出・抽出はこのサーバーが受け持つ。
+ */
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { z } from 'zod'
+import {
+  detectAxesTool,
+  exportCsvTool,
+  extractByColorTool,
+  findMarkersTool,
+  inspectColorsTool,
+  previewTool,
+  traceLineTool,
+} from './tools.ts'
+
+const VERSION = '0.1.0'
+
+const pixel = z.object({ x: z.number(), y: z.number() })
+const rect = z.object({ x0: z.number(), y0: z.number(), x1: z.number(), y1: z.number() })
+const imagePath = z.string().describe('Absolute path to a PNG or JPEG image of the chart')
+const calibPoint = z.object({
+  pixel: pixel.describe('Position on the image (pixels, origin at top-left)'),
+  value: z.number().describe('Data value at that position, read from the tick label'),
+})
+const calibration = z
+  .object({
+    x1: calibPoint.describe('A point on the X axis (usually the leftmost labeled tick)'),
+    x2: calibPoint.describe('Another point on the X axis (usually the rightmost labeled tick)'),
+    y1: calibPoint.describe('A point on the Y axis (usually the bottom labeled tick)'),
+    y2: calibPoint.describe('Another point on the Y axis (usually the top labeled tick)'),
+    log_x: z.boolean().optional().describe('X axis is logarithmic'),
+    log_y: z.boolean().optional().describe('Y axis is logarithmic'),
+  })
+  .describe('Maps pixels to data values. Build it from detect_axes: use its tick positions and the tick labels you read in the image.')
+const region = z
+  .union([z.enum(['axes', 'full']), rect])
+  .optional()
+  .describe('Where to search: "axes" (default, inside the detected plot frame), "full" (whole image), or a pixel rectangle')
+const exclude = z.array(rect).optional().describe('Pixel rectangles to ignore, e.g. a legend inside the plot area')
+
+const json = (v: unknown) => ({ type: 'text' as const, text: JSON.stringify(v, null, 1) })
+const png = (b: Buffer) => ({ type: 'image' as const, data: b.toString('base64'), mimeType: 'image/png' })
+
+/** 失敗を例外ではなく、AI が読めるエラーとして返す */
+async function guard<T>(f: () => Promise<T>) {
+  try {
+    return await f()
+  } catch (e) {
+    return { isError: true, content: [{ type: 'text' as const, text: e instanceof Error ? e.message : String(e) }] }
+  }
+}
+
+export function createServer(): McpServer {
+  const server = new McpServer(
+    { name: 'plotpick', version: VERSION },
+    {
+      instructions: [
+        'PlotPick extracts numeric data from chart images (PNG/JPEG files on disk).',
+        'Typical workflow:',
+        '1. detect_axes(image): finds the axes and numbers the major ticks (x0, x1, ... / y0, y1, ...) on a returned image. Read the tick label values printed in the chart next to those ticks.',
+        '2. Build `calibration` from two X ticks and two Y ticks (pixel position from detect_axes + the value you read). Set log_x/log_y for logarithmic axes.',
+        '3. Extract: extract_by_color for colored series (use inspect_colors to get exact colors), find_markers for monochrome markers (give one marker position), trace_line for monochrome lines (give a point on the line).',
+        '4. preview(image, series=[{points:[{x:px,y:py}...]}]) to visually check the extracted points; adjust and retry if needed.',
+        '5. export_csv to combine series and optionally save to a .csv file.',
+        'All pixel coordinates use the original image (origin top-left). Use preview with a grid to read pixel positions.',
+      ].join('\n'),
+    },
+  )
+
+  server.registerTool(
+    'detect_axes',
+    {
+      title: 'Detect axes and ticks',
+      description:
+        'Find the X/Y axes and their major ticks. Returns tick pixel positions labeled x0, x1, ... and y0, y1, ..., a suggested calibration (outermost labeled ticks), and an image with the ticks numbered so you can read the tick label values next to them. If found is false, place calibration points yourself using preview with a grid.',
+      inputSchema: { image: imagePath },
+    },
+    ({ image }) =>
+      guard(async () => {
+        const { result, png: img } = await detectAxesTool(image)
+        return { content: [json(result), png(img)] }
+      }),
+  )
+
+  server.registerTool(
+    'inspect_colors',
+    {
+      title: 'List the main colors',
+      description:
+        'List the main non-background colors (hex, share of pixels, and one sample pixel position). Use this to pick exact series colors for extract_by_color.',
+      inputSchema: { image: imagePath, region },
+    },
+    ({ image, region: r }) => guard(async () => ({ content: [json(await inspectColorsTool(image, r))] })),
+  )
+
+  server.registerTool(
+    'extract_by_color',
+    {
+      title: 'Extract a series by color',
+      description:
+        'Extract one series of a given color: a line (points every `step` px along x) or scatter markers (centers; overlapping markers are split). The tolerance is chosen automatically to separate the color from other colors in the chart. Returns data values (x, y), image positions (px, py) and CSV.',
+      inputSchema: {
+        image: imagePath,
+        calibration,
+        color: z.string().regex(/^#?[0-9a-fA-F]{6}$/).describe('Series color as hex, e.g. "#e8463c"'),
+        kind: z.enum(['auto', 'line', 'points']).optional().describe('auto (default) decides from the shape of matching pixels'),
+        tolerance: z.number().min(1).max(200).optional().describe('Color distance tolerance (RGB). Omit to choose automatically'),
+        step: z.number().min(1).max(200).optional().describe('Line: spacing between points in pixels (default 8)'),
+        min_area: z.number().min(1).optional().describe('Markers: ignore blobs smaller than this (px², default 6)'),
+        region,
+        exclude,
+      },
+    },
+    (input) =>
+      guard(async () => {
+        const r = await extractByColorTool({ ...input, color: input.color.startsWith('#') ? input.color : `#${input.color}` })
+        return { content: [json(r)] }
+      }),
+  )
+
+  server.registerTool(
+    'find_markers',
+    {
+      title: 'Find markers by shape',
+      description:
+        'For monochrome charts: give the position of one marker (within a few px of its center, preferably one not overlapping others). Finds all markers of the same shape (e.g. open circles vs filled diamonds are told apart). Raise threshold if there are false matches, lower it if markers are missed.',
+      inputSchema: {
+        image: imagePath,
+        calibration,
+        sample: pixel.describe('Pixel position of one example marker'),
+        threshold: z.number().min(0.5).max(0.98).optional().describe('Match threshold (default 0.8)'),
+        region,
+        exclude,
+      },
+    },
+    (input) => guard(async () => ({ content: [json(await findMarkersTool(input))] })),
+  )
+
+  server.registerTool(
+    'trace_line',
+    {
+      title: 'Trace a line',
+      description:
+        'For monochrome charts: give one or more points on a line; it is traced in both directions, passing through markers and crossings and keeping solid vs dashed lines apart. If a trace stops early (see segments), add another seed further along. Returns points resampled every `spacing` px, sorted by x.',
+      inputSchema: {
+        image: imagePath,
+        calibration,
+        seeds: z.array(pixel).min(1).describe('Pixel positions on the line'),
+        spacing: z.number().min(1).max(200).optional().describe('Spacing between output points along the line (px, default 10)'),
+        region,
+        exclude,
+      },
+    },
+    (input) => guard(async () => ({ content: [json(await traceLineTool(input))] })),
+  )
+
+  server.registerTool(
+    'preview',
+    {
+      title: 'Preview image with overlays',
+      description:
+        'Render the image with a pixel coordinate grid and optional overlays (extracted points per series as colored rings, calibration points as red crosses). Use it to read pixel positions and to check extraction results. `crop` zooms into a region.',
+      inputSchema: {
+        image: imagePath,
+        series: z
+          .array(z.object({ name: z.string().optional(), points: z.array(pixel) }))
+          .optional()
+          .describe('Points to draw, in image pixels (use px/py from extraction results)'),
+        calibration: calibration.optional(),
+        grid: z.number().min(0).optional().describe('Grid spacing in px (default 100, 0 = none)'),
+        crop: rect.optional(),
+      },
+    },
+    (input) => guard(async () => ({ content: [png(await previewTool(input))] })),
+  )
+
+  server.registerTool(
+    'export_csv',
+    {
+      title: 'Export CSV',
+      description:
+        'Combine series into CSV (one series: "x,y"; several: long format "series,x,y"). Optionally save to a .csv path (refuses to overwrite unless overwrite is true).',
+      inputSchema: {
+        series: z.array(z.object({ name: z.string(), points: z.array(z.object({ x: z.number(), y: z.number() })) })),
+        path: z.string().optional().describe('Absolute path of a .csv file to write'),
+        overwrite: z.boolean().optional(),
+      },
+    },
+    (input) => guard(async () => ({ content: [json(await exportCsvTool(input))] })),
+  )
+
+  return server
+}
