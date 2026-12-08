@@ -44,6 +44,7 @@ import {
 } from '@plotpick/core'
 import { SeriesBar } from './components/SeriesBar'
 import { ZoomStage } from './components/ZoomStage'
+import { PdfPicker } from './components/PdfPicker'
 import { useI18n } from './i18n/context'
 import { LANGS, MESSAGES } from './i18n/messages'
 import { platform } from './platform'
@@ -122,18 +123,23 @@ export default function App() {
   }
   /** 読み込み中のプロジェクト。画像の読み込みが終わったら、下のリセット処理の代わりにこの状態を復元する */
   const [pendingProject, setPendingProject] = useState<ProjectData | null>(null)
-  const { image, loadFile } = useImageInput((text) => {
-    try {
-      const project = parseProject(text)
-      setPendingProject(project)
-      return project.image
-    } catch (e) {
-      if (e instanceof ProjectError) {
-        flash(t.projectError[e.code])
-        return null
+  /** 開いた PDF（ページと範囲を選んでいる間） */
+  const [pdfFile, setPdfFile] = useState<File | null>(null)
+  const { image, loadFile } = useImageInput({
+    onProject: (text) => {
+      try {
+        const project = parseProject(text)
+        setPendingProject(project)
+        return project.image
+      } catch (e) {
+        if (e instanceof ProjectError) {
+          flash(t.projectError[e.code])
+          return null
+        }
+        throw e
       }
-      throw e
-    }
+    },
+    onPdf: setPdfFile,
   })
   const [mode, setMode] = useState<Mode>('calibrate')
   const [calibPx, setCalibPx] = useState<Partial<Record<CalibKey, Pixel>>>({})
@@ -496,7 +502,7 @@ export default function App() {
             {t.openImage}
             <input
               type="file"
-              accept={`image/*,${PROJECT_EXTENSION}`}
+              accept={`image/*,application/pdf,.pdf,${PROJECT_EXTENSION}`}
               hidden
               onChange={(e) => {
                 if (e.target.files?.[0]) loadFile(e.target.files[0])
@@ -776,6 +782,18 @@ export default function App() {
           )}
         </aside>
       </main>
+
+      {pdfFile && (
+        <PdfPicker
+          key={`${pdfFile.name}-${pdfFile.lastModified}-${pdfFile.size}`}
+          file={pdfFile}
+          onClose={() => setPdfFile(null)}
+          onPick={(blob, name) => {
+            setPdfFile(null)
+            loadFile(new File([blob], name, { type: 'image/png' }))
+          }}
+        />
+      )}
 
       {toast && <div className="toast">{toast}</div>}
     </div>

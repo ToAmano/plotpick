@@ -31,13 +31,17 @@ export function imageToDataUrl(pixels: ImageData): string {
 /**
  * 貼り付け（Cmd/Ctrl+V）・ドラッグ＆ドロップ・ファイル選択で画像を読み込む。
  * プロジェクトファイル（.plotpick）が来たら中身のテキストを onProject に渡す。
- * onProject が埋め込み画像（data URL）を返したら、それを読み込む
+ * onProject が埋め込み画像（data URL）を返したら、それを読み込む。
+ * PDF が来たら onPdf に渡す（ページと範囲を選んでもらってから、画像として loadFile し直す）
  */
-export function useImageInput(onProject?: (text: string) => { dataUrl: string; name: string } | null) {
+export function useImageInput(handlers: {
+  onProject?: (text: string) => { dataUrl: string; name: string } | null
+  onPdf?: (file: File) => void
+}) {
   const [image, setImage] = useState<LoadedImage | null>(null)
-  const onProjectRef = useRef(onProject)
+  const handlersRef = useRef(handlers)
   useEffect(() => {
-    onProjectRef.current = onProject
+    handlersRef.current = handlers
   })
 
   /** URL（object URL / data URL）の画像を読み込む */
@@ -60,9 +64,13 @@ export function useImageInput(onProject?: (text: string) => { dataUrl: string; n
     (file: File) => {
       if (isProjectFileName(file.name) || file.type === 'application/json') {
         void file.text().then((text) => {
-          const embedded = onProjectRef.current?.(text)
+          const embedded = handlersRef.current.onProject?.(text)
           if (embedded) loadUrl(embedded.dataUrl, embedded.name, false)
         })
+        return
+      }
+      if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
+        handlersRef.current.onPdf?.(file)
         return
       }
       if (!file.type.startsWith('image/')) return
