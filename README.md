@@ -22,7 +22,8 @@ packages/
     src/extract.ts       色による抽出（許容差の自動設定、線/散布図の自動判定、重なったマーカーの分割）
     src/template.ts      形による抽出（お手本のマーカーと同じ形を探す。1 色の図向け）
     src/trace.ts         線のたどり（交差点・マーカーを通り抜け、平行な実線/破線を区別）
-    src/series.ts        系列の管理
+    src/panel.ts         パネル（1 枚に並んだグラフ）ごとの軸の設定
+    src/series.ts        系列の管理（系列は panelId でパネルに属する）
     src/history.ts       取り消し（Undo）
     src/export.ts        CSV 出力（複数系列は series,x,y 形式）
     src/project.ts       プロジェクトファイル（.plotpick: 画像・軸・系列を 1 つの JSON に保存し、再開する）

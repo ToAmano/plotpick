@@ -99,6 +99,20 @@ export const en = {
   lineNotFound: 'No line found. Click on a line.',
   pointTip: (n: number) => `#${n} · click to delete, drag to move`,
 
+  // パネル（1 枚の図に並んだグラフ）
+  panelList: 'Plots in this figure',
+  panelLabel: (name: string) => `Plot ${name}`,
+  addPanel: '+ Plot',
+  addPanelTitle: 'Add another plot (subplot) in this figure, with its own axes',
+  panelName: 'Plot name',
+  removePanel: 'Delete plot',
+  detectArea: 'Detect axes in an area',
+  detectAreaTitle: 'Drag around this plot to detect its axes',
+  dragPanelArea: 'Drag around the plot…',
+  dragPanelAreaHint: 'Drag a rectangle around this plot (including its tick labels) to detect its axes.',
+  panelAreaHint: 'Use “Detect axes in an area” to detect this plot’s axes, or click the points yourself.',
+  panelAxesNotFound: 'Couldn’t find axes in that area. Try a slightly larger area, or click the points yourself.',
+
   // 系列
   seriesBase: 'Series',
   seriesList: 'Series',
@@ -243,6 +257,19 @@ export const ja: Messages = {
   extracted: (name, n) => `「${name}」に ${n} 点を抽出しました`,
   lineNotFound: '線が見つかりませんでした。線の上をクリックしてください',
   pointTip: (n) => `#${n}・クリックで削除、ドラッグで移動`,
+
+  panelList: 'この図のグラフ',
+  panelLabel: (name) => `グラフ ${name}`,
+  addPanel: '＋ グラフ',
+  addPanelTitle: 'この図に並んでいる別のグラフ（サブプロット）を追加する。軸はグラフごとに設定',
+  panelName: 'グラフの名前',
+  removePanel: 'グラフを削除',
+  detectArea: '範囲を指定して軸を検出',
+  detectAreaTitle: 'このグラフの周りをドラッグして軸を検出する',
+  dragPanelArea: 'グラフの周りをドラッグ…',
+  dragPanelAreaHint: 'このグラフの周り（目盛りの数値を含む）を四角くドラッグすると、軸を検出します。',
+  panelAreaHint: '「範囲を指定して軸を検出」でこのグラフの軸を検出するか、点をクリックして置いてください。',
+  panelAxesNotFound: 'その範囲では軸が見つかりませんでした。少し広めに囲むか、点をクリックして置いてください。',
 
   seriesBase: '系列',
   seriesList: '系列',

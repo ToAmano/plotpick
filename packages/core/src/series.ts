@@ -11,6 +11,8 @@ export interface Series {
   color: number
   /** 画像上のピクセル座標 */
   points: Pixel[]
+  /** 属するパネル（panel.ts）。無ければ先頭のパネル */
+  panelId?: string
 }
 
 /** 白背景・暗い背景のどちらでも見分けやすい色（ホバー強調の琥珀色とは別系統） */

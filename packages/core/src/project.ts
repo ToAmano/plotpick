@@ -5,24 +5,22 @@
  */
 import type { Pixel } from './calibration.ts'
 import type { Rect } from './extract.ts'
+import { CALIB_KEYS, type CalibKey, type Panel } from './panel.ts'
 import { SERIES_COLORS, type Series } from './series.ts'
 
 export const PROJECT_EXTENSION = '.plotpick'
 const APP = 'plotpick'
-const VERSION = 1
-
-export type CalibKey = 'x1' | 'x2' | 'y1' | 'y2'
-const CALIB_KEYS: CalibKey[] = ['x1', 'x2', 'y1', 'y2']
+/**
+ * 1: 軸の設定（calibration）が 1 つ
+ * 2: パネル（panels）ごとに軸の設定を持ち、系列は panelId でパネルに属する
+ */
+const VERSION = 2
 
 export interface ProjectData {
   image: { name: string; dataUrl: string }
-  calibration: {
-    points: Partial<Record<CalibKey, Pixel>>
-    /** 入力欄の文字列のまま（入力途中の値も保存する） */
-    values: Record<CalibKey, string>
-    logX: boolean
-    logY: boolean
-  }
+  /** パネル（軸の設定）。1 つ以上 */
+  panels: Panel[]
+  activePanelId: string
   series: Series[]
   activeId: string
   excludes: Rect[]
@@ -61,7 +59,9 @@ function parseSeries(v: unknown, i: number): Series {
   }
   if (!v.points.every(isPixel)) invalid(`series[${i}].points`)
   const color = isNum(v.color) && v.color >= 0 && v.color < SERIES_COLORS.length ? Math.floor(v.color) : i % SERIES_COLORS.length
-  return { id: v.id, name: v.name, color, points: v.points.map((p) => ({ x: p.x, y: p.y })) }
+  const s: Series = { id: v.id, name: v.name, color, points: v.points.map((p) => ({ x: p.x, y: p.y })) }
+  if (typeof v.panelId === 'string') s.panelId = v.panelId
+  return s
 }
 
 export function parseProject(text: string): ProjectData {
@@ -80,33 +80,51 @@ export function parseProject(text: string): ProjectData {
   if (!isObj(image) || typeof image.dataUrl !== 'string' || !image.dataUrl.startsWith('data:image/')) invalid('image')
   const name = typeof image.name === 'string' ? image.name : 'image.png'
 
-  const cal = raw.calibration
-  if (!isObj(cal) || !isObj(cal.points) || !isObj(cal.values)) invalid('calibration')
-  const points: Partial<Record<CalibKey, Pixel>> = {}
-  const values = { x1: '', x2: '', y1: '', y2: '' }
-  for (const k of CALIB_KEYS) {
-    const p = cal.points[k]
-    if (p !== undefined && p !== null) {
-      if (!isPixel(p)) invalid(`calibration.points.${k}`)
-      points[k] = { x: p.x, y: p.y }
-    }
-    const v = cal.values[k]
-    if (typeof v === 'string') values[k] = v
-    else if (isNum(v)) values[k] = String(v)
-  }
+  // 版 1 は軸の設定が 1 つだけ（calibration）。1 つのパネルとして読み替える
+  const rawPanels: unknown[] =
+    raw.version < 2 ? [{ id: 'p1', name: 'a', ...(isObj(raw.calibration) ? raw.calibration : {}) }] : Array.isArray(raw.panels) ? raw.panels : []
+  if (rawPanels.length === 0) invalid('panels')
+  const panels = rawPanels.map(parsePanel)
+  const activePanelId =
+    typeof raw.activePanelId === 'string' && panels.some((p) => p.id === raw.activePanelId) ? raw.activePanelId : panels[0].id
 
   if (!Array.isArray(raw.series) || raw.series.length === 0) invalid('series')
-  const series = raw.series.map(parseSeries)
+  const series = raw.series.map(parseSeries).map((s) => (s.panelId && !panels.some((p) => p.id === s.panelId) ? { ...s, panelId: undefined } : s))
   const activeId = typeof raw.activeId === 'string' && series.some((s) => s.id === raw.activeId) ? raw.activeId : series[0].id
   const excludes = Array.isArray(raw.excludes) ? raw.excludes.filter(isRect) : []
 
   return {
     image: { name, dataUrl: image.dataUrl },
-    calibration: { points, values, logX: cal.logX === true, logY: cal.logY === true },
+    panels,
+    activePanelId,
     series,
     activeId,
     excludes,
     restrictToAxes: raw.restrictToAxes !== false,
+  }
+}
+
+function parsePanel(v: unknown, i: number): Panel {
+  if (!isObj(v) || !isObj(v.points) || !isObj(v.values)) invalid(`panels[${i}]`)
+  const points: Partial<Record<CalibKey, Pixel>> = {}
+  const values = { x1: '', x2: '', y1: '', y2: '' }
+  for (const k of CALIB_KEYS) {
+    const p = v.points[k]
+    if (p !== undefined && p !== null) {
+      if (!isPixel(p)) invalid(`panels[${i}].points.${k}`)
+      points[k] = { x: p.x, y: p.y }
+    }
+    const val = v.values[k]
+    if (typeof val === 'string') values[k] = val
+    else if (isNum(val)) values[k] = String(val)
+  }
+  return {
+    id: typeof v.id === 'string' ? v.id : `p${i + 1}`,
+    name: typeof v.name === 'string' ? v.name : String.fromCharCode(97 + (i % 26)),
+    points,
+    values,
+    logX: v.logX === true,
+    logY: v.logY === true,
   }
 }
 

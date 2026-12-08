@@ -122,6 +122,23 @@ describe('detectAxes', () => {
     expect(near(r.points.x2.x, 300.5)).toBe(true)
   })
 
+  it('範囲を指定すると、その中のグラフ（パネル）の軸を検出する', () => {
+    // 左右に 2 つのグラフを並べた図（右のグラフは 400px 右にずらす）
+    const left = plot()
+    const { ink, fill } = canvas(840, 400)
+    for (let y = 0; y < 400; y++)
+      for (let x = 0; x < 420; x++) {
+        const v = left.ink.data[y * 420 + x]
+        ink.data[y * 840 + x] = v
+        ink.data[y * 840 + x + 420] = v
+      }
+    fill(0, 0, 0, 0)
+    const r = detectAxes(ink, { x0: 420, y0: 0, x1: 839, y1: 399 })!
+    expect(near(r.points.x1.x, 480.5)).toBe(true)
+    expect(near(r.points.x2.x, 780.5)).toBe(true)
+    expect(near(r.points.y2.y, 40.5)).toBe(true)
+  })
+
   it('軸がなければ null', () => {
     const { ink, fill } = canvas(300, 200)
     fill(40, 40, 80, 80)

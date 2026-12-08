@@ -98,6 +98,16 @@ describe('書き出し形式', () => {
     expect(JSON.parse(seriesToJson([a, { name: 'empty', points: [] }]))).toEqual({ series: [a] })
   })
 
+  it('パネルがあれば panel の列を加える', () => {
+    const pa = { ...a, panel: 'a' }
+    const pb = { ...b, panel: 'b' }
+    expect(seriesToTable([pa, pb], { delimiter: ',', layout: 'long' })).toBe(
+      'panel,series,x,y\na,A,0,0\na,A,2,4\nb,"B, dashed",1,10\nb,"B, dashed",2,20\n',
+    )
+    expect(seriesToTable([pa, pb], { delimiter: ',', layout: 'wide' }).split('\n')[0]).toBe('x,a: A,"b: B, dashed"')
+    expect(JSON.parse(seriesToJson([pa])).series[0].panel).toBe('a')
+  })
+
   it('形式ごとの拡張子', () => {
     expect(exportSeries([a], 'tsv').extension).toBe('.tsv')
     expect(exportSeries([a], 'json').mime).toBe('application/json')

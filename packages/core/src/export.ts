@@ -18,6 +18,8 @@ function field(s: string, delimiter = ','): string {
 export interface NamedSeries {
   name: string
   points: DataPoint[]
+  /** 1 枚に複数のグラフがある図で、どのパネルの系列か。いずれかの系列にあれば panel の列を加える */
+  panel?: string
 }
 
 /**
@@ -44,6 +46,13 @@ export function seriesToTable(series: NamedSeries[], opts: TableOptions): string
   const d = opts.delimiter
   const nonEmpty = series.filter((s) => s.points.length)
   const lines = (rows: string[][]) => rows.map((r) => r.join(d)).join('\n') + '\n'
+  const withPanel = nonEmpty.some((s) => s.panel !== undefined)
+  if (withPanel && opts.layout === 'long') {
+    return lines([
+      ['panel', 'series', 'x', 'y'],
+      ...nonEmpty.flatMap((s) => s.points.map((p) => [field(s.panel ?? '', d), field(s.name, d), format(p.x), format(p.y)])),
+    ])
+  }
   if (nonEmpty.length <= 1 && opts.layout === 'long') {
     return lines([['x', 'y'], ...(nonEmpty[0]?.points ?? []).map((p) => [format(p.x), format(p.y)])])
   }
@@ -56,7 +65,7 @@ export function seriesToTable(series: NamedSeries[], opts: TableOptions): string
   const xs = mergeXs(nonEmpty)
   const columns = nonEmpty.map((s) => valuesAt(s.points, xs, !!opts.interpolate))
   return lines([
-    ['x', ...nonEmpty.map((s) => field(s.name, d))],
+    ['x', ...nonEmpty.map((s) => field(withPanel ? `${s.panel ?? ''}: ${s.name}` : s.name, d))],
     ...xs.map((x, i) => [format(x), ...columns.map((c) => (c[i] === null ? '' : format(c[i]!)))]),
   ])
 }
@@ -88,7 +97,15 @@ export function seriesToJson(series: NamedSeries[]): string {
   const round = (v: number) => Number(v.toPrecision(6))
   return (
     JSON.stringify(
-      { series: series.filter((s) => s.points.length).map((s) => ({ name: s.name, points: s.points.map((p) => ({ x: round(p.x), y: round(p.y) })) })) },
+      {
+        series: series
+          .filter((s) => s.points.length)
+          .map((s) => ({
+            ...(s.panel !== undefined ? { panel: s.panel } : {}),
+            name: s.name,
+            points: s.points.map((p) => ({ x: round(p.x), y: round(p.y) })),
+          })),
+      },
       null,
       2,
     ) + '\n'

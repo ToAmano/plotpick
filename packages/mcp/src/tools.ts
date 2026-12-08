@@ -138,9 +138,10 @@ export interface DetectAxesResult {
   suggested_calibration?: { x1: Pixel; x2: Pixel; y1: Pixel; y2: Pixel }
 }
 
-export async function detectAxesTool(image: string): Promise<{ result: DetectAxesResult; png: Buffer }> {
+export async function detectAxesTool(image: string, region?: Rect): Promise<{ result: DetectAxesResult; png: Buffer }> {
   const { img, key } = await readImage(image)
-  const axes = axesOf(key, img)
+  // 範囲の指定があれば、その中だけで探す（1 枚に複数のグラフが並んだ図）
+  const axes = region ? detectAxes(inkMap(img, backgroundColor(img)), region) : axesOf(key, img)
   const canvas = new Canvas(img)
   if (!axes) return { result: { width: img.width, height: img.height, found: false }, png: canvas.toPng().png }
 

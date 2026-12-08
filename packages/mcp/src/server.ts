@@ -75,12 +75,15 @@ export function createServer(): McpServer {
     {
       title: 'Detect axes and ticks',
       description:
-        'Find the X/Y axes and their major ticks. Returns tick pixel positions labeled x0, x1, ... and y0, y1, ..., a suggested calibration (outermost labeled ticks), and an image with the ticks numbered so you can read the tick label values next to them. If found is false, place calibration points yourself using preview with a grid.',
-      inputSchema: { image: imagePath },
+        'Find the X/Y axes and their major ticks. Returns tick pixel positions labeled x0, x1, ... and y0, y1, ..., a suggested calibration (outermost labeled ticks), and an image with the ticks numbered so you can read the tick label values next to them. For a figure with several plots (subplots), pass `region` around one plot (including its tick labels) and use a separate calibration per plot. If found is false, place calibration points yourself using preview with a grid.',
+      inputSchema: {
+        image: imagePath,
+        region: rect.optional().describe('Search only inside this pixel rectangle (one subplot)'),
+      },
     },
-    ({ image }) =>
+    ({ image, region: r }) =>
       guard(async () => {
-        const { result, png: img } = await detectAxesTool(image)
+        const { result, png: img } = await detectAxesTool(image, r)
         return { content: [json(result), png(img)] }
       }),
   )

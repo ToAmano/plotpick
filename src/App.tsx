@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type SetStateAction } from 'react'
 import {
   backgroundColor,
   buildTemplate,
@@ -7,6 +7,7 @@ import {
   classifyMask,
   colorMask,
   commit,
+  createPanel,
   createSeries,
   detectAxes,
   type DetectedAxes,
@@ -17,6 +18,9 @@ import {
   inkMap,
   type Mask,
   matchTemplate,
+  type Panel,
+  panelOf,
+  panelTransform,
   parseProject,
   type Pixel,
   PROJECT_EXTENSION,
@@ -45,6 +49,7 @@ import {
 import { SeriesBar } from './components/SeriesBar'
 import { ZoomStage } from './components/ZoomStage'
 import { PdfPicker } from './components/PdfPicker'
+import { PanelBar } from './components/PanelBar'
 import { useI18n } from './i18n/context'
 import { LANGS, MESSAGES } from './i18n/messages'
 import { platform } from './platform'
@@ -92,23 +97,6 @@ type Mode = 'calibrate' | 'collect'
 
 const EXPORT_FORMATS: ExportFormat[] = ['csv', 'tsv', 'wide-csv', 'json']
 
-/** 校正点と値がそろっていて、座標変換が作れるか */
-function calibrationComplete(
-  points: Partial<Record<CalibKey, Pixel>>,
-  values: Record<CalibKey, string>,
-  logX: boolean,
-  logY: boolean,
-): boolean {
-  if (CALIB_KEYS.some((k) => !points[k] || values[k].trim() === '' || Number.isNaN(Number(values[k])))) return false
-  try {
-    const pt = (k: CalibKey) => ({ pixel: points[k]!, value: Number(values[k]) })
-    buildTransform({ x1: pt('x1'), x2: pt('x2'), y1: pt('y1'), y2: pt('y2'), logX, logY })
-    return true
-  } catch {
-    return false
-  }
-}
-
 /** 校正点の候補になる目盛りの位置（X1/X2 は X 軸の目盛り、Y1/Y2 は Y 軸の目盛り） */
 function tickCandidates(axes: DetectedAxes, key: CalibKey): Pixel[] {
   return key === 'x1' || key === 'x2'
@@ -144,16 +132,37 @@ export default function App() {
     onPdf: setPdfFile,
   })
   const [mode, setMode] = useState<Mode>('calibrate')
-  const [calibPx, setCalibPx] = useState<Partial<Record<CalibKey, Pixel>>>({})
-  const [calibVal, setCalibVal] = useState<Record<CalibKey, string>>({ x1: '', x2: '', y1: '', y2: '' })
-  const [logX, setLogX] = useState(false)
-  const [logY, setLogY] = useState(false)
+  // パネル（1 枚の図に並んだグラフ）ごとの軸の設定。下の calibPx などは選択中のパネルのもの
+  const [panels, setPanels] = useState<Panel[]>(() => [createPanel([])])
+  const [activePanelId, setActivePanelId] = useState(() => panels[0].id)
+  const panel = panels.find((p) => p.id === activePanelId) ?? panels[0]
+  const updatePanel = (f: (p: Panel) => Panel) => setPanels((ps) => ps.map((p) => (p.id === panel.id ? f(p) : p)))
+  const calibPx = panel.points
+  const calibVal = panel.values
+  const logX = panel.logX
+  const logY = panel.logY
+  const setCalibPx = (v: SetStateAction<Panel['points']>) =>
+    updatePanel((p) => ({ ...p, points: typeof v === 'function' ? v(p.points) : v }))
+  const setCalibVal = (v: SetStateAction<Panel['values']>) =>
+    updatePanel((p) => ({ ...p, values: typeof v === 'function' ? v(p.values) : v }))
+  const setLogX = (v: boolean) => updatePanel((p) => ({ ...p, logX: v }))
+  const setLogY = (v: boolean) => updatePanel((p) => ({ ...p, logY: v }))
   // 系列ごとの点（系列の追加・削除・名前変更も含めて取り消せるよう、一覧全体を履歴に載せる）
   const [seriesHistory, setSeriesHistory] = useState<History<Series[]>>(() => initHistory([createSeries([], t.seriesBase)]))
   const seriesList = seriesHistory.present
   const [activeId, setActiveId] = useState(() => seriesList[0].id)
-  // 取り消しで選択中の系列が消えた場合は先頭の系列にする
-  const active = seriesList.find((s) => s.id === activeId) ?? seriesList[0]
+  /** 選択中のパネルに属する系列 */
+  const panelSeries = seriesList.filter((s) => panelOf(s, panels) === panel.id)
+  // パネルに系列が 1 つもない（追加した直後・取り消しで消えた）ときは、空の系列を用意する
+  if (panelSeries.length === 0) {
+    setSeriesHistory((h) =>
+      h.present.some((s) => panelOf(s, panels) === panel.id)
+        ? h
+        : { ...h, present: [...h.present, { ...createSeries(h.present, t.seriesBase), panelId: panel.id }] },
+    )
+  }
+  // 取り消しで選択中の系列が消えた・別のパネルの系列だった場合は、パネルの先頭の系列にする
+  const active = panelSeries.find((s) => s.id === activeId) ?? panelSeries[0] ?? seriesList[0]
   const points = active.points
   /** 選択中の系列の点を更新する */
   const updatePoints = (f: (ps: Pixel[]) => Pixel[]) =>
@@ -192,8 +201,11 @@ export default function App() {
   const [excludes, setExcludes] = useState<Rect[]>([])
   const [exportFormat, setExportFormat] = useState<ExportFormat>('csv')
   const [interpolate, setInterpolate] = useState(false)
-  /** 自動検出した軸（見つからなければ null） */
-  const [axes, setAxes] = useState<DetectedAxes | null>(null)
+  /** パネルごとに自動検出した軸（見つからなければ null） */
+  const [axesByPanel, setAxesByPanel] = useState<Record<string, DetectedAxes | null>>({})
+  const axes = axesByPanel[panel.id] ?? null
+  /** パネルの軸を検出する範囲をドラッグしている間 */
+  const [drawingPanel, setDrawingPanel] = useState(false)
   const [drawingExclude, setDrawingExclude] = useState(false)
 
   // 新しい画像が来たら最初からやり直す（レンダー中に差分を検知してリセット）
@@ -203,30 +215,33 @@ export default function App() {
     setPrevImage(image)
     // 軸を自動で検出しておく（新しい画像なら校正点の候補を置き、プロジェクトなら目盛りの表示と吸い付きに使う）
     const found = image ? detectAxes(inkMap(image.pixels, backgroundColor(image.pixels))) : null
-    setAxes(found)
     const project = pendingProject && image?.url === pendingProject.image.dataUrl ? pendingProject : null
     if (project) {
       // プロジェクトファイルの状態を復元する
       setPendingProject(null)
-      const { calibration: c } = project
-      setCalibPx(c.points)
-      setCalibVal(c.values)
-      setLogX(c.logX)
-      setLogY(c.logY)
+      setPanels(project.panels)
+      setActivePanelId(project.activePanelId)
+      // 画像全体で検出した軸は、パネルが 1 つのときだけ使う（複数なら範囲を指定して検出し直す）
+      setAxesByPanel(project.panels.length === 1 ? { [project.panels[0].id]: found } : {})
       setSeriesHistory(initHistory(project.series))
       setActiveId(project.activeId)
       setExcludes(project.excludes)
       setAuto((a) => ({ ...a, color: null, restrictToAxes: project.restrictToAxes }))
-      setMode(calibrationComplete(c.points, c.values, c.logX, c.logY) ? 'collect' : 'calibrate')
+      const current = project.panels.find((p) => p.id === project.activePanelId) ?? project.panels[0]
+      setMode(panelTransform(current) ? 'collect' : 'calibrate')
     } else {
       setMode('calibrate')
-      setCalibPx(found ? { ...found.points } : {})
-      const first = createSeries([], t.seriesBase)
-      setSeriesHistory(initHistory([first]))
-      setActiveId(first.id)
+      const first = createPanel([], { points: found ? { ...found.points } : {} })
+      setPanels([first])
+      setActivePanelId(first.id)
+      setAxesByPanel({ [first.id]: found })
+      const s = createSeries([], t.seriesBase)
+      setSeriesHistory(initHistory([s]))
+      setActiveId(s.id)
       setAuto((a) => ({ ...a, color: null }))
       setExcludes([])
     }
+    setDrawingPanel(false)
     setHovered(null)
     setPicking(false)
     setDrawingExclude(false)
@@ -239,7 +254,8 @@ export default function App() {
     if (!image) return
     const data: ProjectData = {
       image: { name: image.name, dataUrl: image.url.startsWith('data:') ? image.url : imageToDataUrl(image.pixels) },
-      calibration: { points: calibPx, values: calibVal, logX, logY },
+      panels,
+      activePanelId: panel.id,
       series: seriesList,
       activeId: active.id,
       excludes,
@@ -364,14 +380,67 @@ export default function App() {
     setHovered(null)
   }
   const addSeries = () => {
-    const s = createSeries(seriesList, t.seriesBase)
+    const s = { ...createSeries(seriesList, t.seriesBase), panelId: panel.id }
     updateSeriesList((list) => [...list, s])
     selectSeries(s.id)
   }
   const deleteSeries = (id: string) => {
+    // パネルの最後の系列は消さずに空にする
+    if (panelSeries.length <= 1) {
+      updatePoints(() => [])
+      return
+    }
     const next = removeSeries(seriesList, id)
     updateSeriesList(() => next)
-    if (!next.some((s) => s.id === active.id)) selectSeries(next[0].id)
+    if (id === active.id) selectSeries(panelSeries.find((s) => s.id !== id)!.id)
+  }
+
+  // --- パネル ---
+  const selectPanel = (id: string) => {
+    if (id === panel.id) return
+    const target = panels.find((p) => p.id === id)
+    if (!target) return
+    setActivePanelId(id)
+    const first = seriesList.find((s) => panelOf(s, panels) === id)
+    if (first) setActiveId(first.id)
+    setTraces([])
+    setHovered(null)
+    setShape(null)
+    setPicking(false)
+    setDrawingPanel(false)
+    if (!panelTransform(target)) setMode('calibrate')
+  }
+  const addPanel = () => {
+    const p = createPanel(panels)
+    setPanels((ps) => [...ps, p])
+    setActivePanelId(p.id)
+    setTraces([])
+    setHovered(null)
+    setShape(null)
+    setPicking(false)
+    setMode('calibrate')
+    // 新しいパネルは、まずグラフの範囲をドラッグして軸を検出してもらう
+    setDrawingPanel(true)
+  }
+  const removePanel = (id: string) => {
+    if (panels.length <= 1) return
+    const rest = panels.filter((p) => p.id !== id)
+    setPanels(rest)
+    updateSeriesList((list) => list.filter((s) => panelOf(s, panels) !== id))
+    setAxesByPanel((m) => Object.fromEntries(Object.entries(m).filter(([k]) => k !== id)))
+    if (id === panel.id) {
+      setActivePanelId(rest[0].id)
+      if (!panelTransform(rest[0])) setMode('calibrate')
+    }
+  }
+  /** ドラッグした範囲の中で軸を検出し、選択中のパネルの校正点を置く */
+  const detectPanelAxes = (r: Rect) => {
+    setDrawingPanel(false)
+    if (!image || !bg) return
+    const found = detectAxes(inkMap(image.pixels, bg), r)
+    setAxesByPanel((m) => ({ ...m, [panel.id]: found }))
+    if (found) setCalibPx({ ...found.points })
+    else flash(t.panelAxesNotFound)
   }
 
   const regionControls = (
@@ -456,7 +525,7 @@ export default function App() {
   const markers: Marker[] = [
     ...tickMarkers,
     ...CALIB_KEYS.flatMap((k) => (calibPx[k] ? [{ pixel: calibPx[k]!, label: CALIB_LABEL[k], kind: 'calib' as const }] : [])),
-    // 選択中以外の系列は薄く、操作できない状態で下に描く
+    // 選択中以外の系列（ほかのパネルの系列も）は薄く、操作できない状態で下に描く
     ...seriesList
       .filter((s) => s.id !== active.id)
       .flatMap((s) =>
@@ -476,13 +545,22 @@ export default function App() {
     })),
   ]
 
-  /** 全系列をデータ座標に変換して、選んだ形式で書き出す */
-  const exportAll = () =>
-    exportSeries(
-      seriesList.map((s) => ({ name: s.name, points: transform ? s.points.map(transform) : [] })),
+  /** 全系列を（それぞれのパネルの軸で）データ座標に変換して、選んだ形式で書き出す */
+  const exportAll = () => {
+    const byId = new Map(panels.map((p) => [p.id, { name: p.name, transform: panelTransform(p) }]))
+    return exportSeries(
+      seriesList.map((s) => {
+        const p = byId.get(panelOf(s, panels))!
+        return {
+          name: s.name,
+          points: p.transform ? s.points.map(p.transform) : [],
+          ...(panels.length > 1 ? { panel: p.name } : {}),
+        }
+      }),
       exportFormat,
       { interpolate },
     )
+  }
   const totalPoints = seriesList.reduce((n, s) => n + s.points.length, 0)
 
   const exportBase = image?.name.replace(/\.[^.]+$/, '') || 'plot'
@@ -537,7 +615,7 @@ export default function App() {
                 region={extractActive ? region : null}
                 excludeRects={extractActive ? excludes : []}
                 picking={picking}
-                drawing={extractActive && drawingExclude}
+                drawing={(extractActive && drawingExclude) || (mode === 'calibrate' && drawingPanel)}
                 preview={
                   shapeActive && shapeKind === 'markers' && shapeMatches && shape
                     ? { points: shapeMatches, radius: shape.template.radius }
@@ -548,6 +626,10 @@ export default function App() {
                 previewPaths={shapeActive && shapeKind === 'line' ? traces : []}
                 snapTargets={mode === 'calibrate' && axes && nextCalib ? tickCandidates(axes, nextCalib) : []}
                 onRect={(r) => {
+                  if (mode === 'calibrate' && drawingPanel) {
+                    detectPanelAxes(r)
+                    return
+                  }
                   setExcludes((xs) => [...xs, r])
                   setDrawingExclude(false)
                 }}
@@ -585,10 +667,25 @@ export default function App() {
 
           {mode === 'calibrate' && (
             <div className="panel">
+              {image && (
+                <PanelBar
+                  panels={panels}
+                  activeId={panel.id}
+                  calibrated={(p) => !!panelTransform(p)}
+                  onSelect={selectPanel}
+                  onAdd={addPanel}
+                  onRename={(id, name) => setPanels((ps) => ps.map((p) => (p.id === id ? { ...p, name } : p)))}
+                  onRemove={removePanel}
+                  onDetectArea={() => setDrawingPanel((d) => !d)}
+                  detecting={drawingPanel}
+                />
+              )}
               <p className="hint">
                 {!image
                   ? t.loadImageFirst
-                  : nextCalib
+                  : drawingPanel
+                    ? t.dragPanelAreaHint
+                    : nextCalib
                     ? t.clickCalib(CALIB_LABEL[nextCalib], t.calibHint[nextCalib])
                     : axes
                       ? t.axesDetected
@@ -602,7 +699,7 @@ export default function App() {
                   </button>
                 </p>
               ) : (
-                <p className="hint small">{t.axesNotDetected}</p>
+                <p className="hint small">{panels.length > 1 ? t.panelAreaHint : t.axesNotDetected}</p>
               ))}
               {CALIB_KEYS.map((k) => (
                 <div key={k} className={`calib-row ${nextCalib === k ? 'current' : ''}`}>
@@ -643,8 +740,11 @@ export default function App() {
 
           {mode === 'collect' && (
             <div className="panel">
+              {panels.length > 1 && (
+                <PanelBar panels={panels} activeId={panel.id} calibrated={(p) => !!panelTransform(p)} onSelect={selectPanel} />
+              )}
               <SeriesBar
-                series={seriesList}
+                series={panelSeries}
                 activeId={active.id}
                 onSelect={selectSeries}
                 onAdd={addSeries}

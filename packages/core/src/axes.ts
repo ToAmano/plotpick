@@ -8,6 +8,7 @@
  * 目盛りの数値（文字）は読まない。値は利用者（MCP 経由なら AI）が入力する。
  */
 import type { Pixel } from './calibration.ts'
+import type { Rect } from './extract.ts'
 import type { InkMap } from './template.ts'
 
 export interface DetectedAxis {
@@ -83,7 +84,8 @@ function findLines(b: Bits, minLen: number): Segment[] {
         }
         last = x
         if (!b.get(x, y - SIDE) || !b.get(x, y + SIDE)) clean++
-      } else if (start >= 0 && x - last > BRIDGE) {
+      } else if (start >= 0 && (x - last > BRIDGE || x === b.w)) {
+        // 途切れが長い、または行の右端まで来たら、そこまでを 1 本として確定する
         const len = last - start + 1
         if (len >= minLen && clean >= len * 0.5) runs.push({ y, from: start, to: last })
         start = -1
@@ -303,7 +305,11 @@ function axisTicks(b: Bits, axis: Segment, crossLen: number, outside: 1 | -1): n
   return labeled.length >= 2 ? labeled : major
 }
 
-export function detectAxes(ink: InkMap): DetectedAxes | null {
+/**
+ * 軸を検出する。region を指定すると、その範囲の中だけで探す（1 枚に複数のグラフが並んだ図のパネルごとの検出）
+ */
+export function detectAxes(ink: InkMap, region?: Rect): DetectedAxes | null {
+  if (region) return detectInRegion(ink, region)
   const H = bitsOf(ink, false)
   // 転置: 画像の垂直線が水平線になる（x = 画像の y、y = 画像の x）
   const V = bitsOf(ink, true)
@@ -334,5 +340,26 @@ export function detectAxes(ink: InkMap): DetectedAxes | null {
       y1: { x: v.at, y: yTicks[yTicks.length - 1] },
       y2: { x: v.at, y: yTicks[0] },
     },
+  }
+}
+
+/** 範囲を切り出して検出し、結果の座標を元の画像の座標に戻す */
+function detectInRegion(ink: InkMap, region: Rect): DetectedAxes | null {
+  const x0 = Math.max(0, Math.floor(Math.min(region.x0, region.x1)))
+  const y0 = Math.max(0, Math.floor(Math.min(region.y0, region.y1)))
+  const x1 = Math.min(ink.width, Math.ceil(Math.max(region.x0, region.x1)))
+  const y1 = Math.min(ink.height, Math.ceil(Math.max(region.y0, region.y1)))
+  const w = x1 - x0
+  const h = y1 - y0
+  if (w < 20 || h < 20) return null
+  const data = new Float32Array(w * h)
+  for (let y = 0; y < h; y++) data.set(ink.data.subarray((y + y0) * ink.width + x0, (y + y0) * ink.width + x1), y * w)
+  const r = detectAxes({ width: w, height: h, data })
+  if (!r) return null
+  const px = (p: Pixel) => ({ x: p.x + x0, y: p.y + y0 })
+  return {
+    x: { at: r.x.at + y0, from: r.x.from + x0, to: r.x.to + x0, ticks: r.x.ticks.map((t) => t + x0) },
+    y: { at: r.y.at + x0, from: r.y.from + y0, to: r.y.to + y0, ticks: r.y.ticks.map((t) => t + y0) },
+    points: { x1: px(r.points.x1), x2: px(r.points.x2), y1: px(r.points.y1), y2: px(r.points.y2) },
   }
 }
