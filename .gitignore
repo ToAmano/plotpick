@@ -28,3 +28,4 @@ ref/
 
 # Vercel
 .vercel
+.env*
