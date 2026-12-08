@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import type { Pixel } from '../core/calibration'
 import type { Rect } from '../core/extract'
+import { useI18n } from '../i18n/context'
 
 export interface Marker {
   pixel: Pixel
@@ -73,6 +74,7 @@ export function PlotCanvas({
   preview,
   previewPaths = [],
 }: Props) {
+  const { t } = useI18n()
   const ref = useRef<HTMLDivElement>(null)
   const [hover, setHover] = useState<{ img: Pixel; screen: Pixel } | null>(null)
   const [displayWidth, setDisplayWidth] = useState(width)
@@ -179,7 +181,7 @@ export function PlotCanvas({
         onClick(loc.img)
       }}
     >
-      <img src={src} alt="グラフ画像" draggable={false} />
+      <img src={src} alt={t.imageAlt} draggable={false} />
       {overlay && <img className="mask-overlay" src={overlay} alt="" draggable={false} />}
       <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none">
         <defs>
@@ -267,7 +269,7 @@ export function PlotCanvas({
 
       {hover && hit !== null && (
         <div className="point-tip" style={{ left: hover.screen.x + 14, top: hover.screen.y + 14 }}>
-          #{hit + 1}・クリックで削除
+          {t.pointTip(hit + 1)}
         </div>
       )}
 

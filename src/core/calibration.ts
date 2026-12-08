@@ -35,7 +35,16 @@ export interface DataPoint {
 
 export type Transform = (p: Pixel) => DataPoint
 
-export class CalibrationError extends Error {}
+/** 画面側で各言語の文言に置き換えるため、原因を code で区別する */
+export type CalibrationErrorCode = 'collinear' | 'logNonPositive' | 'sameX' | 'sameY'
+
+export class CalibrationError extends Error {
+  readonly code: CalibrationErrorCode
+  constructor(code: CalibrationErrorCode, message: string) {
+    super(message)
+    this.code = code
+  }
+}
 
 /** 3x3 連立一次方程式をクラメルの公式で解く */
 function solve3(m: number[][], r: number[]): [number, number, number] {
@@ -46,7 +55,7 @@ function solve3(m: number[][], r: number[]): [number, number, number] {
 
   const d = det(m)
   if (Math.abs(d) < 1e-12) {
-    throw new CalibrationError('キャリブレーション点が一直線上にあるか重なっています')
+    throw new CalibrationError('collinear', 'キャリブレーション点が一直線上にあるか重なっています')
   }
   const col = (i: number) => m.map((row, k) => row.map((v, j) => (j === i ? r[k] : v)))
   return [det(col(0)) / d, det(col(1)) / d, det(col(2)) / d]
@@ -54,7 +63,7 @@ function solve3(m: number[][], r: number[]): [number, number, number] {
 
 function toLinear(value: number, log: boolean): number {
   if (!log) return value
-  if (value <= 0) throw new CalibrationError('対数軸の値は正である必要があります')
+  if (value <= 0) throw new CalibrationError('logNonPositive', '対数軸の値は正である必要があります')
   return Math.log10(value)
 }
 
@@ -63,8 +72,8 @@ export function buildTransform(c: Calibration): Transform {
   const vx2 = toLinear(c.x2.value, c.logX)
   const vy1 = toLinear(c.y1.value, c.logY)
   const vy2 = toLinear(c.y2.value, c.logY)
-  if (vx1 === vx2) throw new CalibrationError('X1 と X2 の値が同じです')
-  if (vy1 === vy2) throw new CalibrationError('Y1 と Y2 の値が同じです')
+  if (vx1 === vx2) throw new CalibrationError('sameX', 'X1 と X2 の値が同じです')
+  if (vy1 === vy2) throw new CalibrationError('sameY', 'Y1 と Y2 の値が同じです')
 
   const X1 = c.x1.pixel
   const X2 = c.x2.pixel

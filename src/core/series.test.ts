@@ -1,22 +1,39 @@
 import { describe, expect, it } from 'vitest'
 import { seriesToCsv } from './export'
-import { createSeries, removeSeries, renameSeries, updateSeriesPoints, type Series } from './series'
+import {
+  createSeries,
+  relabelDefaultNames,
+  removeSeries,
+  renameSeries,
+  updateSeriesPoints,
+  type Series,
+} from './series'
 
 describe('series', () => {
   it('名前と色が重ならない系列を作る', () => {
     const a = createSeries([])
     const b = createSeries([a])
     const c = createSeries([a, b])
-    expect([a.name, b.name, c.name]).toEqual(['系列 1', '系列 2', '系列 3'])
+    expect([a.name, b.name, c.name]).toEqual(['Series 1', 'Series 2', 'Series 3'])
     expect(new Set([a.color, b.color, c.color]).size).toBe(3)
     expect(new Set([a.id, b.id, c.id]).size).toBe(3)
   })
 
   it('削除で空いた番号と重ならない名前にする', () => {
-    const a = createSeries([])
-    const b = createSeries([a])
+    const a = createSeries([], '系列')
+    const b = createSeries([a], '系列')
     const list = removeSeries([a, b], a.id) // 「系列 2」だけ残る
-    expect(createSeries(list).name).toBe('系列 3')
+    expect(createSeries(list, '系列').name).toBe('系列 3')
+  })
+
+  it('言語を切り替えると、自動で付けた名前だけを付け替える', () => {
+    const a = createSeries([])
+    const b = { ...createSeries([a]), name: 'Control' }
+    const c = createSeries([a, b])
+    const ja = relabelDefaultNames([a, b, c], ['Series', '系列'], '系列')
+    expect(ja.map((s) => s.name)).toEqual(['系列 1', 'Control', '系列 3'])
+    // 変更がなければ同じ配列（取り消し履歴を積まない）
+    expect(relabelDefaultNames(ja, ['Series', '系列'], '系列')).toBe(ja)
   })
 
   it('指定した系列の点だけを更新する', () => {

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { SERIES_COLORS, type Series } from '../core/series'
+import { useI18n } from '../i18n/context'
 
 interface Props {
   series: Series[]
@@ -15,10 +16,11 @@ interface Props {
  * 抽出や点の追加・削除は、ここで選んでいる系列に対して行われる。
  */
 export function SeriesBar({ series, activeId, onSelect, onAdd, onRename, onRemove }: Props) {
+  const { t } = useI18n()
   const active = series.find((s) => s.id === activeId) ?? series[0]
   return (
     <div className="series-bar">
-      <div className="series-chips" role="tablist" aria-label="系列">
+      <div className="series-chips" role="tablist" aria-label={t.seriesList}>
         {series.map((s) => (
           <button
             key={s.id}
@@ -26,15 +28,15 @@ export function SeriesBar({ series, activeId, onSelect, onAdd, onRename, onRemov
             aria-selected={s.id === active.id}
             className={s.id === active.id ? 'series-chip active' : 'series-chip'}
             onClick={() => onSelect(s.id)}
-            title={`${s.name}（${s.points.length} 点）`}
+            title={t.seriesTitle(s.name, s.points.length)}
           >
             <span className="series-dot" style={{ background: SERIES_COLORS[s.color] }} />
             <span className="series-name">{s.name}</span>
             <span className="series-count">{s.points.length}</span>
           </button>
         ))}
-        <button className="series-chip add" onClick={onAdd} title="新しい系列を追加">
-          ＋ 系列
+        <button className="series-chip add" onClick={onAdd} title={t.addSeriesTitle}>
+          {t.addSeries}
         </button>
       </div>
       {/* key で系列ごとに入力欄を作り直し、切り替え時に入力途中の名前が残らないようにする */}
@@ -44,7 +46,7 @@ export function SeriesBar({ series, activeId, onSelect, onAdd, onRename, onRemov
         onCommit={(name) => onRename(active.id, name)}
         onRemove={() => onRemove(active.id)}
         canRemove={series.length > 1 || active.points.length > 0}
-        removeLabel={series.length > 1 ? '系列を削除' : '点を全消去'}
+        removeLabel={series.length > 1 ? t.removeSeries : t.clearPoints}
       />
     </div>
   )
@@ -63,6 +65,7 @@ function SeriesNameEditor({
   canRemove: boolean
   removeLabel: string
 }) {
+  const { t } = useI18n()
   const [draft, setDraft] = useState(name)
   // 名前は確定時（Enter / フォーカスが外れたとき）だけ反映する。1 文字ごとに取り消し履歴を積まないため
   const commitDraft = () => {
@@ -75,7 +78,7 @@ function SeriesNameEditor({
       <input
         type="text"
         value={draft}
-        aria-label="系列名"
+        aria-label={t.seriesName}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={commitDraft}
         onKeyDown={(e) => {

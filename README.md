@@ -24,6 +24,7 @@ src/
     series.ts        系列の管理
     history.ts       取り消し（Undo）
     export.ts        CSV 出力（複数系列は series,x,y 形式）
+  i18n/        表示言語（英語・日本語）。messages.tsx に文言。既定は英語、選択はブラウザに保存
   platform/    Web / Mac アプリで実装が変わる処理（ファイル保存・クリップボード）
   components/  UI 部品（PlotCanvas: 画像表示・拡大鏡・点の強調、各抽出パネル、系列の帯）
   hooks/       useImageInput: 貼り付け / ドロップ / ファイル選択

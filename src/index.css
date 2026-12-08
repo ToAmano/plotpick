@@ -39,6 +39,8 @@ html, body, #root { margin: 0; height: 100%; }
   padding: 10px 16px; background: var(--surface); border-bottom: 1px solid var(--border);
 }
 .topbar h1 { font-size: 15px; margin: 0; font-weight: 600; }
+.topbar-actions { display: flex; align-items: center; gap: 10px; }
+.lang-switch button { flex: none; padding: 4px 10px; white-space: nowrap; }
 
 .workspace { flex: 1; display: flex; min-height: 0; }
 

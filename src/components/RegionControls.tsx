@@ -1,3 +1,5 @@
+import { useI18n } from '../i18n/context'
+
 interface Props {
   restrictToAxes: boolean
   onRestrictChange: (v: boolean) => void
@@ -16,25 +18,26 @@ export function RegionControls({
   onToggleDrawExclude,
   onClearExcludes,
 }: Props) {
+  const { t } = useI18n()
   return (
     <>
       <label className="check">
         <input type="checkbox" checked={restrictToAxes} onChange={(e) => onRestrictChange(e.target.checked)} />
-        軸の範囲内だけを対象にする
+        {t.restrictToAxes}
       </label>
 
       <div className="field">
         <span className="field-label">
-          除外する範囲（軸の内側にある凡例など）
-          {excludeCount > 0 && <span className="value">{excludeCount} 個</span>}
+          {t.excludeAreas}
+          {excludeCount > 0 && <span className="value">{t.excludeCount(excludeCount)}</span>}
         </span>
         <div className="color-row">
           <button className={drawingExclude ? 'btn primary' : 'btn'} onClick={onToggleDrawExclude}>
-            {drawingExclude ? '画像上をドラッグ…' : '＋ 範囲を追加'}
+            {drawingExclude ? t.dragOnImage : t.addArea}
           </button>
           {excludeCount > 0 && (
             <button className="btn ghost" onClick={onClearExcludes}>
-              クリア
+              {t.clear}
             </button>
           )}
         </div>

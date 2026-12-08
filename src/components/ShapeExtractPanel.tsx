@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import type { Pixel } from '../core/calibration'
+import { useI18n } from '../i18n/context'
 
 export type ShapeKind = 'markers' | 'line'
 
@@ -33,16 +34,17 @@ const PREVIEW = 76
 /** 形で探すモード（1 色の図向け）の設定パネル */
 export function ShapeExtractPanel(props: Props) {
   const { kind, onKindChange, regionControls } = props
+  const { t } = useI18n()
   return (
     <div className="auto-panel">
       <div className="field">
-        <span className="field-label">探すもの</span>
+        <span className="field-label">{t.findWhat}</span>
         <div className="segmented small">
           <button className={kind === 'markers' ? 'active' : ''} onClick={() => onKindChange('markers')}>
-            マーカー
+            {t.kindMarkers}
           </button>
           <button className={kind === 'line' ? 'active' : ''} onClick={() => onKindChange('line')}>
-            線
+            {t.kindLine}
           </button>
         </div>
       </div>
@@ -58,19 +60,19 @@ export function ShapeExtractPanel(props: Props) {
 
 function MarkerSection({ picking, onTogglePicking, sample, threshold, onThresholdChange, matchCount }: Props) {
   // お手本の周囲（半径 + 余白）がプレビュー枠に収まる倍率
+  const { t } = useI18n()
   const zoom = sample ? PREVIEW / (2 * (sample.radius + 8)) : 1
   return (
     <>
       <p className="hint small">
-        マーカーを 1 つクリックすると、同じ形のものを画像全体から探します。
-        なるべく他と重なっていないマーカーを選んでください。
+        {t.markerHint}
       </p>
 
       <div className="field">
-        <span className="field-label">お手本のマーカー</span>
+        <span className="field-label">{t.sampleMarker}</span>
         <div className="color-row">
           <button className={picking ? 'btn primary' : 'btn'} onClick={onTogglePicking}>
-            {picking ? '画像のマーカーをクリック…' : sample ? '選び直す' : 'お手本を選ぶ'}
+            {picking ? t.clickMarker : sample ? t.repick : t.pickSample}
           </button>
           {sample && (
             <div
@@ -82,7 +84,7 @@ function MarkerSection({ picking, onTogglePicking, sample, threshold, onThreshol
                 backgroundSize: `${sample.imageWidth * zoom}px auto`,
                 backgroundPosition: `${-sample.center.x * zoom + PREVIEW / 2}px ${-sample.center.y * zoom + PREVIEW / 2}px`,
               }}
-              title="選んだお手本（円がマーカーとして認識した範囲）"
+              title={t.sampleTitle}
             >
               <svg viewBox={`0 0 ${PREVIEW} ${PREVIEW}`}>
                 <circle cx={PREVIEW / 2} cy={PREVIEW / 2} r={sample.radius * zoom} />
@@ -94,7 +96,7 @@ function MarkerSection({ picking, onTogglePicking, sample, threshold, onThreshol
 
       <label className="field">
         <span className="field-label">
-          一致度のしきい値（上げると厳しく、下げると緩く）
+          {t.threshold}
           <span className="value">{threshold.toFixed(2)}</span>
         </span>
         <input
@@ -109,11 +111,9 @@ function MarkerSection({ picking, onTogglePicking, sample, threshold, onThreshol
 
       <p className="hint small">
         {matchCount === null ? (
-          'お手本を選ぶと、見つかった候補が画像上に点線の円で表示されます'
+          t.sampleHintEmpty
         ) : (
-          <>
-            候補 <strong>{matchCount}</strong> 個（画像上の点線の円）
-          </>
+          t.candidates(matchCount)
         )}
       </p>
     </>
@@ -121,25 +121,25 @@ function MarkerSection({ picking, onTogglePicking, sample, threshold, onThreshol
 }
 
 function LineSection({ picking, onTogglePicking, traced, spacing, onSpacingChange, onClearTraces }: Props) {
+  const { t } = useI18n()
   return (
     <>
       <p className="hint small">
-        線の上をクリックすると、そこから左右に線をたどります。マーカーや交差点は通り抜けます。
-        途中で止まったら、続きの部分をクリックすると区間を足せます。
+        {t.traceHint}
       </p>
 
       <div className="field">
         <span className="field-label">
-          たどった線
-          {traced.segments > 0 && <span className="value">{traced.segments} 区間</span>}
+          {t.tracedLine}
+          {traced.segments > 0 && <span className="value">{t.segments(traced.segments)}</span>}
         </span>
         <div className="color-row">
           <button className={picking ? 'btn primary' : 'btn'} onClick={onTogglePicking}>
-            {picking ? '線をクリック…（もう一度押して終了）' : traced.segments ? '＋ 区間を足す' : '線をクリック'}
+            {picking ? t.clickLineActive : traced.segments ? t.addSegment : t.clickLine}
           </button>
           {traced.segments > 0 && (
             <button className="btn ghost" onClick={onClearTraces}>
-              クリア
+              {t.clear}
             </button>
           )}
         </div>
@@ -147,18 +147,16 @@ function LineSection({ picking, onTogglePicking, traced, spacing, onSpacingChang
 
       <label className="field">
         <span className="field-label">
-          点の間隔（線に沿った長さ） <span className="value">{spacing}px</span>
+          {t.traceSpacing} <span className="value">{spacing}px</span>
         </span>
         <input type="range" min={2} max={60} value={spacing} onChange={(e) => onSpacingChange(Number(e.target.value))} />
       </label>
 
       <p className="hint small">
         {traced.segments === 0 ? (
-          'たどった線は画像上にオレンジで表示されます'
+          t.tracedHint
         ) : (
-          <>
-            抽出される点 <strong>{traced.points}</strong> 個
-          </>
+          t.pointsToExtract(traced.points)
         )}
       </p>
     </>
@@ -166,10 +164,11 @@ function LineSection({ picking, onTogglePicking, traced, spacing, onSpacingChang
 }
 
 function ExtractButton({ kind, matchCount, traced, onExtract }: Props) {
+  const { t } = useI18n()
   const ready = kind === 'markers' ? !!matchCount : traced.points > 0
   return (
     <button className="btn primary block" disabled={!ready} onClick={onExtract}>
-      抽出する
+      {t.extract}
     </button>
   )
 }

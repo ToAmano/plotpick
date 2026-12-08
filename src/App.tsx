@@ -3,6 +3,7 @@ import { buildTransform, CalibrationError, type Pixel, type Transform } from './
 import { seriesToCsv, toCsv } from './core/export'
 import {
   createSeries,
+  relabelDefaultNames,
   removeSeries,
   renameSeries,
   SERIES_COLORS,
@@ -10,6 +11,8 @@ import {
   type Series,
 } from './core/series'
 import { SeriesBar } from './components/SeriesBar'
+import { useI18n } from './i18n/context'
+import { LANGS, MESSAGES } from './i18n/messages'
 import { platform } from './platform'
 import { PlotCanvas, type Marker } from './components/PlotCanvas'
 import { useImageInput } from './hooks/useImageInput'
@@ -65,24 +68,19 @@ function maskPreviewDataUrl(mask: Mask, source: ImageData, bg: RGB): string {
 const CALIB_KEYS = ['x1', 'x2', 'y1', 'y2'] as const
 type CalibKey = (typeof CALIB_KEYS)[number]
 const CALIB_LABEL: Record<CalibKey, string> = { x1: 'X1', x2: 'X2', y1: 'Y1', y2: 'Y2' }
-const CALIB_HINT: Record<CalibKey, string> = {
-  x1: 'X 軸上の値がわかる点（左側）',
-  x2: 'X 軸上の値がわかる点（右側）',
-  y1: 'Y 軸上の値がわかる点（下側）',
-  y2: 'Y 軸上の値がわかる点（上側）',
-}
 
 type Mode = 'calibrate' | 'collect'
 
 export default function App() {
   const { image, loadFile } = useImageInput()
+  const { t, lang, setLang } = useI18n()
   const [mode, setMode] = useState<Mode>('calibrate')
   const [calibPx, setCalibPx] = useState<Partial<Record<CalibKey, Pixel>>>({})
   const [calibVal, setCalibVal] = useState<Record<CalibKey, string>>({ x1: '', x2: '', y1: '', y2: '' })
   const [logX, setLogX] = useState(false)
   const [logY, setLogY] = useState(false)
   // 系列ごとの点（系列の追加・削除・名前変更も含めて取り消せるよう、一覧全体を履歴に載せる）
-  const [seriesHistory, setSeriesHistory] = useState<History<Series[]>>(() => initHistory([createSeries([])]))
+  const [seriesHistory, setSeriesHistory] = useState<History<Series[]>>(() => initHistory([createSeries([], t.seriesBase)]))
   const seriesList = seriesHistory.present
   const [activeId, setActiveId] = useState(() => seriesList[0].id)
   // 取り消しで選択中の系列が消えた場合は先頭の系列にする
@@ -132,7 +130,7 @@ export default function App() {
     setPrevUrl(image?.url)
     setMode('calibrate')
     setCalibPx({})
-    const first = createSeries([])
+    const first = createSeries([], t.seriesBase)
     setSeriesHistory(initHistory([first]))
     setActiveId(first.id)
     setHovered(null)
@@ -144,9 +142,18 @@ export default function App() {
     setTraces([])
   }
 
+  // 言語を切り替えたら、自動で付けた系列名（Series 1 / 系列 1）も合わせる。取り消し履歴の中も同様に
+  const [prevLang, setPrevLang] = useState(lang)
+  if (lang !== prevLang) {
+    setPrevLang(lang)
+    const bases = Object.values(MESSAGES).map((m) => m.seriesBase)
+    const relabel = (list: Series[]) => relabelDefaultNames(list, bases, t.seriesBase)
+    setSeriesHistory((h) => ({ present: relabel(h.present), past: h.past.map(relabel) }))
+  }
+
   const nextCalib = CALIB_KEYS.find((k) => !calibPx[k])
 
-  const { transform, calibError } = useMemo((): { transform: Transform | null; calibError: string | null } => {
+  const { transform, calibError } = useMemo((): { transform: Transform | null; calibError: CalibrationError['code'] | null } => {
     if (CALIB_KEYS.some((k) => !calibPx[k] || calibVal[k].trim() === '' || Number.isNaN(Number(calibVal[k])))) {
       return { transform: null, calibError: null }
     }
@@ -157,7 +164,7 @@ export default function App() {
         calibError: null,
       }
     } catch (e) {
-      if (e instanceof CalibrationError) return { transform: null, calibError: e.message }
+      if (e instanceof CalibrationError) return { transform: null, calibError: e.code }
       throw e
     }
   }, [calibPx, calibVal, logX, logY])
@@ -223,7 +230,7 @@ export default function App() {
     if (!ink) return
     const path = traceFromSeed(ink, p, { region: region ?? undefined, exclude: excludes })
     if (path.length < 2) {
-      flash('線が見つかりませんでした。線の上をクリックしてください')
+      flash(t.lineNotFound)
       return
     }
     setTraces((ts) => [...ts, path])
@@ -239,7 +246,7 @@ export default function App() {
     const pts = shapeKind === 'markers' ? (shapeMatches ?? []).map(({ x, y }) => ({ x, y })) : tracedPoints
     if (!pts.length) return
     updatePoints(() => pts)
-    flash(`「${active.name}」に ${pts.length} 点を抽出しました`)
+    flash(t.extracted(active.name, pts.length))
   }
 
   /** 系列を切り替える。たどり途中の線は別の系列に混ざらないよう捨てる */
@@ -250,7 +257,7 @@ export default function App() {
     setHovered(null)
   }
   const addSeries = () => {
-    const s = createSeries(seriesList)
+    const s = createSeries(seriesList, t.seriesBase)
     updateSeriesList((list) => [...list, s])
     selectSeries(s.id)
   }
@@ -284,7 +291,7 @@ export default function App() {
     if (!mask) return
     const pts = auto.kind === 'line' ? traceLine(mask, auto.step) : (detectedMarkers ?? [])
     updatePoints(() => pts)
-    flash(`「${active.name}」に ${pts.length} 点を抽出しました`)
+    flash(t.extracted(active.name, pts.length))
   }
 
   // データ取得モード中は Backspace で直前の点を取り消す
@@ -367,10 +374,26 @@ export default function App() {
     <div className="app">
       <header className="topbar">
         <h1>PlotPick</h1>
-        <label className="btn">
-          画像を開く
-          <input type="file" accept="image/*" hidden onChange={(e) => e.target.files?.[0] && loadFile(e.target.files[0])} />
-        </label>
+        <div className="topbar-actions">
+          <div className="segmented small lang-switch" role="tablist" aria-label={t.language}>
+            {LANGS.map((l) => (
+              <button
+                key={l.id}
+                role="tab"
+                lang={l.id}
+                aria-selected={lang === l.id}
+                className={lang === l.id ? 'active' : ''}
+                onClick={() => setLang(l.id)}
+              >
+                {l.label}
+              </button>
+            ))}
+          </div>
+          <label className="btn">
+            {t.openImage}
+            <input type="file" accept="image/*" hidden onChange={(e) => e.target.files?.[0] && loadFile(e.target.files[0])} />
+          </label>
+        </div>
       </header>
 
       <main className="workspace">
@@ -406,8 +429,8 @@ export default function App() {
             />
           ) : (
             <div className="empty">
-              <p className="empty-title">グラフ画像を貼り付け（⌘V）またはドロップ</p>
-              <p className="empty-sub">PNG / JPEG / スクリーンショットに対応</p>
+              <p className="empty-title">{t.emptyTitle}</p>
+              <p className="empty-sub">{t.emptySub}</p>
             </div>
           )}
         </section>
@@ -415,14 +438,14 @@ export default function App() {
         <aside className="sidebar">
           <div className="steps">
             <button className={mode === 'calibrate' ? 'step active' : 'step'} onClick={() => setMode('calibrate')}>
-              1. 軸を設定
+              {t.stepCalibrate}
             </button>
             <button
               className={mode === 'collect' ? 'step active' : 'step'}
               disabled={!transform}
               onClick={() => setMode('collect')}
             >
-              2. 点を取得
+              {t.stepCollect}
             </button>
           </div>
 
@@ -430,10 +453,10 @@ export default function App() {
             <div className="panel">
               <p className="hint">
                 {!image
-                  ? 'まず画像を読み込んでください'
+                  ? t.loadImageFirst
                   : nextCalib
-                    ? `画像上で ${CALIB_LABEL[nextCalib]} をクリック：${CALIB_HINT[nextCalib]}`
-                    : '各点の値を入力してください'}
+                    ? t.clickCalib(CALIB_LABEL[nextCalib], t.calibHint[nextCalib])
+                    : t.enterValues}
               </p>
               {CALIB_KEYS.map((k) => (
                 <div key={k} className={`calib-row ${nextCalib === k ? 'current' : ''}`}>
@@ -441,7 +464,7 @@ export default function App() {
                   <input
                     type="text"
                     inputMode="decimal"
-                    placeholder="値"
+                    placeholder={t.valuePlaceholder}
                     value={calibVal[k]}
                     onChange={(e) => setCalibVal((v) => ({ ...v, [k]: e.target.value }))}
                   />
@@ -456,18 +479,18 @@ export default function App() {
                         })
                       }
                     >
-                      置き直す
+                      {t.replacePoint}
                     </button>
                   )}
                 </div>
               ))}
               <div className="log-toggles">
-                <label><input type="checkbox" checked={logX} onChange={(e) => setLogX(e.target.checked)} /> X 対数軸</label>
-                <label><input type="checkbox" checked={logY} onChange={(e) => setLogY(e.target.checked)} /> Y 対数軸</label>
+                <label><input type="checkbox" checked={logX} onChange={(e) => setLogX(e.target.checked)} /> {t.logX}</label>
+                <label><input type="checkbox" checked={logY} onChange={(e) => setLogY(e.target.checked)} /> {t.logY}</label>
               </div>
-              {calibError && <p className="error">{calibError}</p>}
+              {calibError && <p className="error">{t.calibError[calibError]}</p>}
               <button className="btn primary block" disabled={!transform} onClick={() => setMode('collect')}>
-                点の取得へ進む →
+                {t.goCollect}
               </button>
             </div>
           )}
@@ -490,7 +513,7 @@ export default function App() {
                     setPicking(false)
                   }}
                 >
-                  自動（色）
+                  {t.methodColor}
                 </button>
                 <button
                   className={method === 'shape' ? 'active' : ''}
@@ -499,7 +522,7 @@ export default function App() {
                     setPicking(false)
                   }}
                 >
-                  自動（形）
+                  {t.methodShape}
                 </button>
                 <button
                   className={method === 'manual' ? 'active' : ''}
@@ -508,7 +531,7 @@ export default function App() {
                     setPicking(false)
                   }}
                 >
-                  手動
+                  {t.methodManual}
                 </button>
               </div>
               {method === 'auto' ? (
@@ -555,7 +578,7 @@ export default function App() {
                   onExtract={runShapeExtract}
                 />
               ) : (
-                <p className="hint">グラフ上をクリックして点を追加。既存の点をクリックすると削除</p>
+                <p className="hint">{t.manualHint}</p>
               )}
               <div className="table-wrap">
                 <table>
@@ -583,30 +606,30 @@ export default function App() {
                     ))}
                   </tbody>
                 </table>
-                {data.length === 0 && <p className="muted">まだ点がありません</p>}
+                {data.length === 0 && <p className="muted">{t.noPoints}</p>}
               </div>
               <div className="actions">
                 <button
                   className="btn"
                   disabled={!data.length}
-                  title="選択中の系列の x,y をコピー"
+                  title={t.copyTitle}
                   onClick={async () => {
                     await platform.copyText(toCsv(data))
-                    flash(`「${active.name}」をコピーしました`)
+                    flash(t.copied(active.name))
                   }}
                 >
-                  コピー
+                  {t.copy}
                 </button>
                 <button
                   className="btn primary"
                   disabled={!totalPoints}
-                  title={seriesList.length > 1 ? '全系列を series,x,y 形式で保存' : 'x,y 形式で保存'}
+                  title={seriesList.length > 1 ? t.saveTitleAll : t.saveTitleOne}
                   onClick={() => platform.saveTextFile(exportName, allSeriesCsv(), 'text/csv')}
                 >
-                  {seriesList.filter((s) => s.points.length).length > 1 ? 'CSV 保存（全系列）' : 'CSV 保存'}
+                  {seriesList.filter((s) => s.points.length).length > 1 ? t.saveCsvAll : t.saveCsv}
                 </button>
                 <button className="btn ghost" disabled={!data.length} onClick={() => updatePoints(() => [])}>
-                  全消去
+                  {t.clearAll}
                 </button>
                 <button
                   className="btn ghost"
@@ -614,7 +637,7 @@ export default function App() {
                   onClick={undoPoints}
                   title="⌘Z / Ctrl+Z"
                 >
-                  元に戻す
+                  {t.undo}
                 </button>
               </div>
             </div>
