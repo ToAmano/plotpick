@@ -92,17 +92,17 @@ function findLines(b: Bits, minLen: number): Segment[] {
       }
     }
   }
-  // 隣接する行で範囲が大きく重なるものをまとめる
+  // 隣接する行で、ほぼ同じ範囲にわたるものをまとめる（長さの違う線＝軸に接する棒の縁などは別の線にする）
   const segs: (Segment & { rows: number })[] = []
   for (const r of runs) {
     const s = segs.find(
-      (s) => r.y - s.hi <= 1 && Math.min(s.to, r.to) - Math.max(s.from, r.from) > 0.5 * Math.min(s.to - s.from, r.to - r.from),
+      (s) => r.y - s.hi <= 1 && Math.min(s.to, r.to) - Math.max(s.from, r.from) > 0.5 * Math.max(s.to - s.from, r.to - r.from),
     )
     if (s) {
+      if (r.y !== s.hi) s.rows++
       s.hi = r.y
       s.from = Math.min(s.from, r.from)
       s.to = Math.max(s.to, r.to)
-      s.rows++
     } else segs.push({ at: r.y, lo: r.y, hi: r.y, from: r.from, to: r.to, rows: 1 })
   }
   return segs.filter((s) => s.rows <= 8).map((s) => ({ ...s, at: (s.lo + s.hi) / 2 }))
@@ -281,18 +281,20 @@ function gridMembers(major: number[], anchor: number, gap: number): number[] {
 
 /**
  * 軸の内側にある、軸と直交する長い線（パネルの区切り）の位置。
+ * 区切りは軸と同じく目盛りを持つ（等間隔の目盛りが 3 つ以上）。目盛りのない長い線
+ * （ゼロの線、棒の縁、データの線）は区切りとみなさない。
  * 3 本以上が等間隔に並ぶならグリッド線なので区切りとはみなさない
  */
-function dividers(lines: Segment[], axis: Segment, crossLen: number): number[] {
-  const inner = lines
+function dividers(lines: Segment[], bits: Bits, axis: Segment, crossLen: number): number[] {
+  const long = lines
     .filter((d) => d.at > axis.from + CORNER && d.at < axis.to - CORNER && d.to - d.from >= crossLen * 0.8)
-    .map((d) => d.at)
-    .sort((a, b) => a - b)
-  if (inner.length >= 3) {
-    const diffs = inner.slice(1).map((p, i) => p - inner[i])
+    .sort((a, b) => a.at - b.at)
+  if (long.length >= 3) {
+    const diffs = long.slice(1).map((d, i) => d.at - long[i].at)
     if (Math.max(...diffs) < Math.min(...diffs) * 1.2) return []
   }
-  return inner
+  const maxLen = Math.max(6, Math.min(40, Math.round(crossLen * 0.06)))
+  return long.filter((d) => majorTicks(findTicks(bits, d, maxLen), d).length >= 3).map((d) => d.at)
 }
 
 /** 1 本の軸の主目盛り（from..to の範囲）。ラベルが付いていそうなものがあればそれを優先する */
@@ -322,8 +324,8 @@ export function detectAxes(ink: InkMap, region?: Rect): DetectedAxes | null {
   const height = v.to - v.from
 
   // パネルの区切りがあれば、原点側（X は左、Y は下）のパネルだけを使う
-  const xDiv = dividers(vs, h, height)
-  const yDiv = dividers(hs, v, width)
+  const xDiv = dividers(vs, V, h, height)
+  const yDiv = dividers(hs, H, v, width)
   const xRange = { ...h, to: xDiv[0] ?? h.to }
   const yRange = { ...v, from: yDiv[yDiv.length - 1] ?? v.from }
 

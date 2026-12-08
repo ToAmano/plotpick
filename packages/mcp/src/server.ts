@@ -104,12 +104,13 @@ export function createServer(): McpServer {
     {
       title: 'Extract a series by color',
       description:
-        'Extract one series of a given color: a line (points every `step` px along x) or scatter markers (centers; overlapping markers are split). The tolerance is chosen automatically to separate the color from other colors in the chart. Returns data values (x, y), image positions (px, py) and CSV.',
+        'Extract one series of a given color: a line (points every `step` px along x), scatter markers (centers; overlapping markers are split), or bars (the value end of each bar: for vertical bars the top center, below-baseline bars give the bottom; stacked bars give the cumulative top of that color). The tolerance is chosen automatically to separate the color from other colors in the chart. Returns data values (x, y), image positions (px, py) and CSV.',
       inputSchema: {
         image: imagePath,
         calibration,
         color: z.string().regex(/^#?[0-9a-fA-F]{6}$/).describe('Series color as hex, e.g. "#e8463c"'),
-        kind: z.enum(['auto', 'line', 'points']).optional().describe('auto (default) decides from the shape of matching pixels'),
+        kind: z.enum(['auto', 'line', 'points', 'bars']).optional().describe('auto (default) decides from the shape of matching pixels'),
+        orientation: z.enum(['vertical', 'horizontal']).optional().describe('Bars: direction (default: detected)'),
         tolerance: z.number().min(1).max(200).optional().describe('Color distance tolerance (RGB). Omit to choose automatically'),
         step: z.number().min(1).max(200).optional().describe('Line: spacing between points in pixels (default 8)'),
         min_area: z.number().min(1).optional().describe('Markers: ignore blobs smaller than this (px², default 6)'),

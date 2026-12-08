@@ -12,10 +12,12 @@ import {
   colorDistance,
   colorMask,
   detectAxes,
+  detectBars,
   detectMarkers,
   findPeaks,
   hexToRgb,
   inkMap,
+  looksLikeBars,
   matchTemplate,
   resamplePath,
   rgbToHex,
@@ -243,7 +245,9 @@ const roundRgb = (c: RGB): RGB => ({ r: Math.round(c.r), g: Math.round(c.g), b: 
 
 export interface ExtractByColorInput extends ExtractCommon {
   color: string
-  kind?: 'auto' | 'line' | 'points'
+  kind?: 'auto' | 'line' | 'points' | 'bars'
+  /** 棒グラフ: 縦棒 / 横棒（省略時は自動） */
+  orientation?: 'vertical' | 'horizontal'
   tolerance?: number
   /** 線: 点の間隔（px） */
   step?: number
@@ -251,13 +255,20 @@ export interface ExtractByColorInput extends ExtractCommon {
   min_area?: number
 }
 
-export async function extractByColorTool(input: ExtractByColorInput): Promise<ExtractResult & { kind: 'line' | 'points'; tolerance: number }> {
+export async function extractByColorTool(
+  input: ExtractByColorInput,
+): Promise<ExtractResult & { kind: 'line' | 'points' | 'bars'; tolerance: number; orientation?: 'vertical' | 'horizontal' }> {
   const { img, key } = await readImage(input.image)
   const region = resolveRegion(key, img, input.region, input.calibration)
   const target = hexToRgb(input.color)
   const tolerance = input.tolerance ?? suggestTolerance(img, target, region, input.exclude)
   const mask = colorMask(img, target, tolerance, region, input.exclude)
   const kind = input.kind && input.kind !== 'auto' ? input.kind : (classifyMask(mask) ?? 'line')
+  if (kind === 'bars') {
+    const orientation = input.orientation ?? looksLikeBars(mask) ?? 'vertical'
+    const pixels = detectBars(mask, { orientation }).map((b) => b.value)
+    return { kind, orientation, tolerance: Math.round(tolerance), ...finish(pixels, input.calibration) }
+  }
   const pixels = kind === 'line' ? traceLine(mask, input.step ?? 8) : detectMarkers(mask, { minArea: input.min_area ?? 6 })
   return { kind, tolerance: Math.round(tolerance), ...finish(pixels, input.calibration) }
 }

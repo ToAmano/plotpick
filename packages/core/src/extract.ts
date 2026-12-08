@@ -7,6 +7,7 @@
  *                  step 列ごとに平均してノイズを抑えた点列を返す。
  */
 import type { Pixel } from './calibration.ts'
+import { looksLikeBars } from './bars.ts'
 
 export interface RGB {
   r: number
@@ -326,17 +327,19 @@ export function detectMarkers(mask: Mask, opts: DetectOptions = {}): Pixel[] {
   return out.sort((a, b) => a.x - b.x)
 }
 
-export type MaskKind = 'line' | 'points'
+export type MaskKind = 'line' | 'points' | 'bars'
 
 /**
- * 一致ピクセルの形から、線グラフか散布図かを判定する。
+ * 一致ピクセルの形から、線グラフか散布図か棒グラフかを判定する。
  *
+ * - 棒: 基準線を共有する長方形が並ぶ（bars.ts の looksLikeBars）
  * - 線: 横に長い塊がピクセルの大半を占める（破線も「横長の塊が並ぶ」ので線）
  * - 散布図: 縦横比の小さい（まとまった）塊が 3 個以上あり、それが大半を占める
  */
 export function classifyMask(mask: Mask): MaskKind | null {
   const blobs = findBlobs(mask).filter((b) => b.area >= 4)
   if (!blobs.length) return null
+  if (looksLikeBars(mask)) return 'bars'
   const total = blobs.reduce((s, b) => s + b.area, 0)
 
   const xs0 = Math.min(...blobs.map((b) => b.bbox.x0))

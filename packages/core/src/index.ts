@@ -3,6 +3,7 @@
  * ブラウザでも Node でも動く。Node で画像ファイルを読むときは `@plotpick/core/node` の loadImage を使う。
  */
 export * from './axes.ts'
+export * from './bars.ts'
 export * from './calibration.ts'
 export * from './export.ts'
 export * from './extract.ts'

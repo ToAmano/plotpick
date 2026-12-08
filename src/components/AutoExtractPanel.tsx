@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react'
-import { hexToRgb, rgbToHex, type RGB } from '@plotpick/core'
+import { hexToRgb, rgbToHex, type BarOrientation, type RGB } from '@plotpick/core'
 import { useI18n } from '../i18n/context'
 
-export type ExtractKind = 'line' | 'points'
+export type ExtractKind = 'line' | 'points' | 'bars'
 
 export interface AutoExtractSettings {
   kind: ExtractKind
@@ -14,6 +14,8 @@ export interface AutoExtractSettings {
   step: number
   /** 散布図: これより小さい塊はノイズとして無視（px²） */
   minArea: number
+  /** 棒グラフ: 縦棒か横棒か */
+  barOrientation: BarOrientation
   restrictToAxes: boolean
 }
 
@@ -29,7 +31,7 @@ interface Props {
   /** 対象範囲の設定（RegionControls） */
   regionControls: ReactNode
   matchCount: number | null
-  /** 散布図モードで検出されるマーカー数（プレビュー） */
+  /** 散布図・棒グラフで検出されるマーカー・棒の数（プレビュー） */
   markerCount: number | null
   onExtract: () => void
 }
@@ -48,6 +50,7 @@ export function AutoExtractPanel({
 }: Props) {
   const set = (patch: Partial<AutoExtractSettings>) => onChange({ ...settings, ...patch })
   const isLine = settings.kind === 'line'
+  const isBars = settings.kind === 'bars'
   const { t } = useI18n()
 
   return (
@@ -61,17 +64,20 @@ export function AutoExtractPanel({
           <button className={isLine ? 'active' : ''} onClick={() => set({ kind: 'line', kindAuto: false })}>
             {t.kindLine}
           </button>
-          <button className={!isLine ? 'active' : ''} onClick={() => set({ kind: 'points', kindAuto: false })}>
+          <button className={settings.kind === 'points' ? 'active' : ''} onClick={() => set({ kind: 'points', kindAuto: false })}>
             {t.kindScatter}
+          </button>
+          <button className={isBars ? 'active' : ''} onClick={() => set({ kind: 'bars', kindAuto: false })}>
+            {t.kindBars}
           </button>
         </div>
       </div>
 
       <div className="field">
-        <span className="field-label">{isLine ? t.lineColor : t.markerColor}</span>
+        <span className="field-label">{isLine ? t.lineColor : isBars ? t.barColor : t.markerColor}</span>
         <div className="color-row">
           <button className={picking ? 'btn primary' : 'btn'} onClick={onTogglePicking}>
-            {picking ? t.clickOnImage(isLine) : t.eyedropper}
+            {picking ? t.clickOnImage(settings.kind) : t.eyedropper}
           </button>
           <input
             type="color"
@@ -102,7 +108,25 @@ export function AutoExtractPanel({
         />
       </label>
 
-      {isLine ? (
+      {isBars ? (
+        <div className="field">
+          <span className="field-label">{t.barOrientation}</span>
+          <div className="segmented small">
+            <button
+              className={settings.barOrientation === 'vertical' ? 'active' : ''}
+              onClick={() => set({ barOrientation: 'vertical' })}
+            >
+              {t.barVertical}
+            </button>
+            <button
+              className={settings.barOrientation === 'horizontal' ? 'active' : ''}
+              onClick={() => set({ barOrientation: 'horizontal' })}
+            >
+              {t.barHorizontal}
+            </button>
+          </div>
+        </div>
+      ) : isLine ? (
         <label className="field">
           <span className="field-label">
             {t.pointSpacing} <span className="value">{settings.step}px</span>
@@ -134,11 +158,11 @@ export function AutoExtractPanel({
 
       <p className="hint small">
         {matchCount === null ? (
-          t.pickColorPrompt(isLine)
+          t.pickColorPrompt(settings.kind)
         ) : (
           <>
             {t.matchedPixels(matchCount.toLocaleString())}
-            {!isLine && markerCount !== null && t.markerCandidates(markerCount)}
+            {!isLine && markerCount !== null && (isBars ? t.barCandidates(markerCount) : t.markerCandidates(markerCount))}
             <br />
             {t.dimmedNote}
           </>

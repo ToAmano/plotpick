@@ -11,11 +11,13 @@ import {
   createSeries,
   detectAxes,
   type DetectedAxes,
+  detectBars,
   detectMarkers,
   findPeaks,
   type History,
   initHistory,
   inkMap,
+  looksLikeBars,
   type Mask,
   matchTemplate,
   type Panel,
@@ -196,6 +198,7 @@ export default function App() {
     tolerance: 60,
     step: 8,
     minArea: 6,
+    barOrientation: 'vertical',
     restrictToAxes: true,
   })
   const [excludes, setExcludes] = useState<Rect[]>([])
@@ -299,15 +302,23 @@ export default function App() {
   /** 自動抽出（色・形）のどちらか。対象範囲・除外範囲の表示と編集に使う */
   const extractActive = autoActive || shapeActive
 
-  // キャリブレーション 4 点の外接矩形 = おおよそのプロット領域
+  // プロット領域: 検出した軸の枠（端の目盛りより外のデータも含める）と、校正 4 点の外接矩形を合わせた範囲
   const axesRegion = useMemo((): Rect | null => {
     const pts = CALIB_KEYS.map((k) => calibPx[k]).filter((p): p is Pixel => !!p)
     if (pts.length < 4) return null
     const xs = pts.map((p) => p.x)
     const ys = pts.map((p) => p.y)
     const m = 2
-    return { x0: Math.min(...xs) - m, y0: Math.min(...ys) - m, x1: Math.max(...xs) + m, y1: Math.max(...ys) + m }
-  }, [calibPx])
+    const r = { x0: Math.min(...xs) - m, y0: Math.min(...ys) - m, x1: Math.max(...xs) + m, y1: Math.max(...ys) + m }
+    if (!axes) return r
+    // 軸の線そのものは含めない（線の色が対象の色に近いと拾ってしまうため）
+    return {
+      x0: Math.min(r.x0, axes.y.at + m),
+      y0: Math.min(r.y0, axes.y.from),
+      x1: Math.max(r.x1, axes.x.to),
+      y1: Math.max(r.y1, axes.x.at - m),
+    }
+  }, [calibPx, axes])
   const region = auto.restrictToAxes ? axesRegion : null
 
   const mask = useMemo(() => {
@@ -329,8 +340,16 @@ export default function App() {
   const chooseColor = (color: RGB) => {
     if (!image) return
     const tolerance = suggestTolerance(image.pixels, color, region ?? undefined, excludes)
-    const kind = classifyMask(colorMask(image.pixels, color, tolerance, region ?? undefined, excludes))
-    setAuto((a) => ({ ...a, color, tolerance, ...(kind ? { kind, kindAuto: true } : {}) }))
+    const m = colorMask(image.pixels, color, tolerance, region ?? undefined, excludes)
+    const kind = classifyMask(m)
+    const barOrientation = kind === 'bars' ? (looksLikeBars(m) ?? 'vertical') : undefined
+    setAuto((a) => ({
+      ...a,
+      color,
+      tolerance,
+      ...(kind ? { kind, kindAuto: true } : {}),
+      ...(barOrientation ? { barOrientation } : {}),
+    }))
   }
 
   // --- 形（お手本）で探す ---
@@ -458,10 +477,13 @@ export default function App() {
   )
 
   // 散布図モードでは検出結果を事前に計算し、件数をプレビューする
-  const detectedMarkers = useMemo(
-    () => (mask && auto.kind === 'points' ? detectMarkers(mask, { minArea: auto.minArea }) : null),
-    [mask, auto.kind, auto.minArea],
-  )
+  const detectedMarkers = useMemo(() => {
+    if (!mask) return null
+    if (auto.kind === 'points') return detectMarkers(mask, { minArea: auto.minArea })
+    // 棒グラフ: 棒の値の位置（縦棒なら上端の中央）を点にする
+    if (auto.kind === 'bars') return detectBars(mask, { orientation: auto.barOrientation }).map((b) => b.value)
+    return null
+  }, [mask, auto.kind, auto.minArea, auto.barOrientation])
 
   const runExtract = () => {
     if (!mask) return
