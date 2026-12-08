@@ -182,10 +182,12 @@ export function createServer(): McpServer {
     {
       title: 'Export CSV',
       description:
-        'Combine series into CSV (one series: "x,y"; several: long format "series,x,y"). Optionally save to a .csv path (refuses to overwrite unless overwrite is true).',
+        'Combine series into a table. format: "csv" (default; one series "x,y", several "series,x,y"), "tsv" (paste into spreadsheets), "wide-csv" (x column + one column per series; set interpolate to fill missing x by linear interpolation), "json". Optionally save to a file with the matching extension (.csv/.tsv/.json); refuses to overwrite unless overwrite is true.',
       inputSchema: {
         series: z.array(z.object({ name: z.string(), points: z.array(z.object({ x: z.number(), y: z.number() })) })),
-        path: z.string().optional().describe('Absolute path of a .csv file to write'),
+        format: z.enum(['csv', 'tsv', 'wide-csv', 'json']).optional(),
+        interpolate: z.boolean().optional().describe('wide-csv only: interpolate missing x values'),
+        path: z.string().optional().describe('Absolute path of the file to write (.csv / .tsv / .json to match the format)'),
         overwrite: z.boolean().optional(),
       },
     },

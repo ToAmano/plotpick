@@ -19,12 +19,14 @@ import {
   matchTemplate,
   resamplePath,
   rgbToHex,
+  exportSeries,
   seriesToCsv,
   suggestTolerance,
   traceFromSeed,
   traceLine,
   type Calibration,
   type DataPoint,
+  type ExportFormat,
   type DetectedAxes,
   type Pixel,
   type PixelBuffer,
@@ -364,16 +366,20 @@ export async function previewTool(input: PreviewInput): Promise<Buffer> {
 
 export interface ExportCsvInput {
   series: { name: string; points: DataPoint[] }[]
-  /** 保存先（.csv）。省略時は CSV の文字列だけを返す */
+  /** csv（series,x,y）/ tsv / wide-csv（x と各系列を横に並べる）/ json */
+  format?: ExportFormat
+  /** wide-csv のとき、系列に無い x を直線で補間する */
+  interpolate?: boolean
+  /** 保存先。拡張子は形式に合わせる（.csv / .tsv / .json）。省略時は文字列だけを返す */
   path?: string
   overwrite?: boolean
 }
 
 export async function exportCsvTool(input: ExportCsvInput): Promise<{ csv: string; saved_to?: string }> {
-  const csv = seriesToCsv(input.series)
+  const { text: csv, extension } = exportSeries(input.series, input.format ?? 'csv', { interpolate: input.interpolate })
   if (!input.path) return { csv }
   const out = path.resolve(input.path)
-  if (path.extname(out).toLowerCase() !== '.csv') throw new Error('保存先は .csv のファイルにしてください')
+  if (path.extname(out).toLowerCase() !== extension) throw new Error(`この形式の保存先は ${extension} のファイルにしてください`)
   if (!input.overwrite) {
     const exists = await access(out).then(
       () => true,

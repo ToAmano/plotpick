@@ -32,10 +32,10 @@ import {
   serializeProject,
   type Series,
   SERIES_COLORS,
-  seriesToCsv,
+  exportSeries,
+  type ExportFormat,
   suggestTolerance,
   type Template,
-  toCsv,
   traceFromSeed,
   traceLine,
   type Transform,
@@ -89,6 +89,8 @@ type CalibKey = (typeof CALIB_KEYS)[number]
 const CALIB_LABEL: Record<CalibKey, string> = { x1: 'X1', x2: 'X2', y1: 'Y1', y2: 'Y2' }
 
 type Mode = 'calibrate' | 'collect'
+
+const EXPORT_FORMATS: ExportFormat[] = ['csv', 'tsv', 'wide-csv', 'json']
 
 /** 校正点と値がそろっていて、座標変換が作れるか */
 function calibrationComplete(
@@ -188,6 +190,8 @@ export default function App() {
     restrictToAxes: true,
   })
   const [excludes, setExcludes] = useState<Rect[]>([])
+  const [exportFormat, setExportFormat] = useState<ExportFormat>('csv')
+  const [interpolate, setInterpolate] = useState(false)
   /** 自動検出した軸（見つからなければ null） */
   const [axes, setAxes] = useState<DetectedAxes | null>(null)
   const [drawingExclude, setDrawingExclude] = useState(false)
@@ -472,12 +476,16 @@ export default function App() {
     })),
   ]
 
-  /** 全系列をデータ座標に変換した CSV（系列が複数なら series,x,y） */
-  const allSeriesCsv = () =>
-    transform ? seriesToCsv(seriesList.map((s) => ({ name: s.name, points: s.points.map(transform) }))) : ''
+  /** 全系列をデータ座標に変換して、選んだ形式で書き出す */
+  const exportAll = () =>
+    exportSeries(
+      seriesList.map((s) => ({ name: s.name, points: transform ? s.points.map(transform) : [] })),
+      exportFormat,
+      { interpolate },
+    )
   const totalPoints = seriesList.reduce((n, s) => n + s.points.length, 0)
 
-  const exportName = (image?.name.replace(/\.[^.]+$/, '') || 'plot') + '.csv'
+  const exportBase = image?.name.replace(/\.[^.]+$/, '') || 'plot'
 
   return (
     <div className="app">
@@ -746,14 +754,34 @@ export default function App() {
                 </table>
                 {data.length === 0 && <p className="muted">{t.noPoints}</p>}
               </div>
+              <div className="export-row">
+                <select
+                  value={exportFormat}
+                  onChange={(e) => setExportFormat(e.target.value as ExportFormat)}
+                  aria-label={t.exportFormat}
+                  title={t.exportFormat}
+                >
+                  {EXPORT_FORMATS.map((f) => (
+                    <option key={f} value={f}>
+                      {t.formats[f]}
+                    </option>
+                  ))}
+                </select>
+                {exportFormat === 'wide-csv' && (
+                  <label className="check" title={t.interpolateTitle}>
+                    <input type="checkbox" checked={interpolate} onChange={(e) => setInterpolate(e.target.checked)} />
+                    {t.interpolate}
+                  </label>
+                )}
+              </div>
               <div className="actions">
                 <button
                   className="btn"
-                  disabled={!data.length}
+                  disabled={!totalPoints}
                   title={t.copyTitle}
                   onClick={async () => {
-                    await platform.copyText(toCsv(data))
-                    flash(t.copied(active.name))
+                    await platform.copyText(exportAll().text)
+                    flash(t.copied)
                   }}
                 >
                   {t.copy}
@@ -761,10 +789,13 @@ export default function App() {
                 <button
                   className="btn primary"
                   disabled={!totalPoints}
-                  title={seriesList.length > 1 ? t.saveTitleAll : t.saveTitleOne}
-                  onClick={() => platform.saveTextFile(exportName, allSeriesCsv(), 'text/csv')}
+                  title={t.saveTitle}
+                  onClick={() => {
+                    const { text, extension, mime } = exportAll()
+                    void platform.saveTextFile(exportBase + extension, text, mime)
+                  }}
                 >
-                  {seriesList.filter((s) => s.points.length).length > 1 ? t.saveCsvAll : t.saveCsv}
+                  {t.save}
                 </button>
                 <button className="btn ghost" disabled={!data.length} onClick={() => updatePoints(() => [])}>
                   {t.clearAll}

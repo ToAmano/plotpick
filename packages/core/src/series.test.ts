@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { seriesToCsv } from './export.ts'
+import { exportSeries, seriesToCsv, seriesToJson, seriesToTable } from './export.ts'
 import {
   createSeries,
   relabelDefaultNames,
@@ -74,5 +74,33 @@ describe('seriesToCsv', () => {
       { name: 'TA, 実線', points: [{ x: 0.2, y: 50 }] },
     ])
     expect(csv).toBe('series,x,y\nLA,0.1,100\n"TA, 実線",0.2,50\n')
+  })
+})
+
+describe('書き出し形式', () => {
+  const a = { name: 'A', points: [{ x: 0, y: 0 }, { x: 2, y: 4 }] }
+  const b = { name: 'B, dashed', points: [{ x: 1, y: 10 }, { x: 2, y: 20 }] }
+
+  it('TSV（縦長）', () => {
+    expect(seriesToTable([a, b], { delimiter: '\t', layout: 'long' })).toBe(
+      'series\tx\ty\nA\t0\t0\nA\t2\t4\nB, dashed\t1\t10\nB, dashed\t2\t20\n',
+    )
+  })
+
+  it('横並び（x を揃える）: 補間なしは空欄、補間ありは範囲内だけ埋める', () => {
+    expect(seriesToTable([a, b], { delimiter: ',', layout: 'wide' })).toBe('x,A,"B, dashed"\n0,0,\n1,,10\n2,4,20\n')
+    expect(seriesToTable([a, b], { delimiter: ',', layout: 'wide', interpolate: true })).toBe(
+      'x,A,"B, dashed"\n0,0,\n1,2,10\n2,4,20\n',
+    )
+  })
+
+  it('JSON', () => {
+    expect(JSON.parse(seriesToJson([a, { name: 'empty', points: [] }]))).toEqual({ series: [a] })
+  })
+
+  it('形式ごとの拡張子', () => {
+    expect(exportSeries([a], 'tsv').extension).toBe('.tsv')
+    expect(exportSeries([a], 'json').mime).toBe('application/json')
+    expect(exportSeries([a], 'csv').text).toBe('x,y\n0,0\n2,4\n')
   })
 })

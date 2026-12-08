@@ -3,7 +3,7 @@
  * 数値などを埋め込む文言は関数にする。太字などの装飾を含むものは ReactNode を返す。
  */
 import type { ReactNode } from 'react'
-import type { ProjectErrorCode } from '@plotpick/core'
+import type { ExportFormat, ProjectErrorCode } from '@plotpick/core'
 
 export type Lang = 'en' | 'ja'
 export const LANGS: { id: Lang; label: string }[] = [
@@ -80,12 +80,19 @@ export const en = {
   manualHint: 'Click the chart to add a point. Click an existing point to delete it, or drag it to move it.',
   noPoints: 'No points yet',
   copy: 'Copy',
-  copyTitle: 'Copy x,y of the selected series',
-  copied: (name: string) => `Copied “${name}”`,
-  saveCsv: 'Save CSV',
-  saveCsvAll: 'Save CSV (all series)',
-  saveTitleAll: 'Save all series as series,x,y',
-  saveTitleOne: 'Save as x,y',
+  copyTitle: 'Copy all series in the selected format',
+  copied: 'Copied',
+  save: 'Save',
+  saveTitle: 'Save all series to a file in the selected format',
+  exportFormat: 'Export format',
+  formats: {
+    csv: 'CSV (series, x, y)',
+    tsv: 'TSV — paste into Excel / Sheets',
+    'wide-csv': 'CSV, side by side (x, series…)',
+    json: 'JSON',
+  } satisfies Record<ExportFormat, string>,
+  interpolate: 'Interpolate',
+  interpolateTitle: 'Fill a series’ missing x values by linear interpolation (within its range)',
   clearAll: 'Clear all',
   undo: 'Undo',
   extracted: (name: string, n: number) => `Extracted ${n} points into “${name}”`,
@@ -218,12 +225,19 @@ export const ja: Messages = {
   manualHint: 'グラフ上をクリックして点を追加。既存の点はクリックで削除、ドラッグで移動',
   noPoints: 'まだ点がありません',
   copy: 'コピー',
-  copyTitle: '選択中の系列の x,y をコピー',
-  copied: (name) => `「${name}」をコピーしました`,
-  saveCsv: 'CSV 保存',
-  saveCsvAll: 'CSV 保存（全系列）',
-  saveTitleAll: '全系列を series,x,y 形式で保存',
-  saveTitleOne: 'x,y 形式で保存',
+  copyTitle: '全系列を選んだ形式でコピー',
+  copied: 'コピーしました',
+  save: '保存',
+  saveTitle: '全系列を選んだ形式でファイルに保存',
+  exportFormat: '書き出し形式',
+  formats: {
+    csv: 'CSV（series, x, y）',
+    tsv: 'TSV（Excel・スプレッドシートに貼り付け）',
+    'wide-csv': 'CSV・横並び（x と各系列）',
+    json: 'JSON',
+  },
+  interpolate: '補間する',
+  interpolateTitle: 'その系列に無い x の値を、前後の点から直線で補間する（系列の範囲内だけ）',
   clearAll: '全消去',
   undo: '元に戻す',
   extracted: (name, n) => `「${name}」に ${n} 点を抽出しました`,

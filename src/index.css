@@ -257,3 +257,10 @@ tbody tr.hovered td { background: color-mix(in srgb, #f59e0b 16%, transparent); 
   position: absolute; pointer-events: none; border: 2px solid var(--accent);
   background: color-mix(in srgb, var(--accent) 15%, transparent);
 }
+
+/* 書き出し形式 */
+.export-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.export-row select {
+  flex: 1; min-width: 0; font: inherit; font-size: 13px; padding: 5px 8px; border-radius: 6px;
+  border: 1px solid var(--border); background: var(--bg); color: var(--text);
+}
