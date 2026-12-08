@@ -94,6 +94,27 @@ describe('traceFromSeed', () => {
     expect(follows(path, f, 2)).toBe(true)
   })
 
+  it('拡大したスクリーンショットの太い線（太さ 4px・画素の段差 2px）を、マーカーを越えて端までたどる', () => {
+    // 半分の大きさで太さ 2px の曲線とマーカーを描き、2 倍に拡大する（最近傍）
+    const small = makeImage(200, 100)
+    const g = (x: number) => 70 - 0.0025 * (x - 100) ** 2
+    curve(small, g, 5, 195)
+    for (const mx of [60, 140]) diamond(small, mx, Math.round(g(mx)) + 1, 4)
+    const img = makeImage(400, 200)
+    for (let y = 0; y < 200; y++)
+      for (let x = 0; x < 400; x++) {
+        const i = ((y >> 1) * 200 + (x >> 1)) * 4
+        img.data.set(small.data.subarray(i, i + 4), (y * 400 + x) * 4)
+      }
+    const f = (x: number) => 2 * g(x / 2) + 1
+    const path = traceFromSeed(inkMap(img, DARK), { x: 200, y: f(200) })
+    // 画素の段差（2px）と線の太さの分だけずれる
+    expect(path.every((p) => Math.abs(p.y - f(p.x)) <= 5)).toBe(true)
+    const [lo, hi] = xRange(path)
+    expect(lo).toBeLessThan(25)
+    expect(hi).toBeGreaterThan(375)
+  })
+
   it('線のない所をクリックしたら空', () => {
     const img = makeImage(100, 100)
     expect(traceFromSeed(inkMap(img, DARK), { x: 50, y: 50 })).toEqual([])

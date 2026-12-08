@@ -158,6 +158,12 @@ export function traceFromSeed(ink: InkMap, click: Pixel, opts: TraceOptions = {}
   const wideWidth = lineWidth * 3 + 2
   // これ以下の幅の帯は線そのもの（中心に寄せてよい）。それより太いのは交差点など
   const narrowWidth = lineWidth * 1.6 + 1
+  /**
+   * 1 歩あたりに許す横ずれの基本値。
+   * 太い線（4px 以上。拡大したスクリーンショットなど）は画素の段差が大きい（2px 以上）ので、太さの半分まで許す。
+   * 細い線（3px まで）は 1px のまま（すぐ隣を平行に走る線に移らないように）
+   */
+  const baseOff = lineWidth >= 4 ? lineWidth * 0.5 : 1.0
 
   const allowed = (p: Pixel) =>
     p.x >= 0 && p.y >= 0 && p.x < ink.width && p.y < ink.height &&
@@ -191,7 +197,8 @@ export function traceFromSeed(ink: InkMap, click: Pixel, opts: TraceOptions = {}
         // 遠くを探すとき（破線の途切れ）は向きの誤差の分だけ少し広げる
         // 塊の中を直進した距離が長いほど、曲がりの分だけ出口がずれるので広げる
         // 出だしの数歩は向きがまだ不確かなので少し広げる
-        const maxOff = 1.0 + 0.2 * (k - 1) + 0.15 * coasting + (out.length < 3 ? 0.5 : 0)
+        // 太い線（拡大したスクリーンショットなど）は画素の段差も大きいので、線の太さに応じて許す
+        const maxOff = baseOff + 0.2 * (k - 1) + 0.15 * coasting + (out.length < 3 ? 0.5 : 0)
         // 幅を正しく測れるよう広めに調べ、候補は許容幅（maxOff）の中だけから選ぶ
         const runs = runsAcross(ink, q, n, maxOff + wideWidth)
         // 線: 線の太さ程度の帯で、中心が予測位置の近く
