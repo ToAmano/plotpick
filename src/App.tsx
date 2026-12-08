@@ -11,6 +11,7 @@ import {
   type Series,
 } from './core/series'
 import { SeriesBar } from './components/SeriesBar'
+import { ZoomStage } from './components/ZoomStage'
 import { useI18n } from './i18n/context'
 import { LANGS, MESSAGES } from './i18n/messages'
 import { platform } from './platform'
@@ -495,47 +496,49 @@ export default function App() {
       </header>
 
       <main className="workspace">
-        <section className="stage">
-          {image ? (
-            <PlotCanvas
-              src={image.url}
-              width={image.width}
-              height={image.height}
-              markers={markers}
-              onClick={handleCanvasClick}
-              overlay={overlay}
-              region={extractActive ? region : null}
-              excludeRects={extractActive ? excludes : []}
-              picking={picking}
-              drawing={extractActive && drawingExclude}
-              preview={
-                shapeActive && shapeKind === 'markers' && shapeMatches && shape
-                  ? { points: shapeMatches, radius: shape.template.radius }
-                  : shapeActive && shapeKind === 'line'
-                    ? { points: tracedPoints, radius: 1 }
-                    : null
-              }
-              previewPaths={shapeActive && shapeKind === 'line' ? traces : []}
-              snapTargets={mode === 'calibrate' && axes && nextCalib ? tickCandidates(axes, nextCalib) : []}
-              onRect={(r) => {
-                setExcludes((xs) => [...xs, r])
-                setDrawingExclude(false)
-              }}
-              onHoverPoint={
-                mode === 'collect' ? (i) => setHovered(i === null ? null : { index: i, from: 'canvas' }) : undefined
-              }
-              onPointClick={mode === 'collect' ? removePoint : undefined}
-              onPointMove={
-                mode === 'collect' ? (i, to) => updatePoints((ps) => ps.map((p, j) => (j === i ? to : p))) : undefined
-              }
-            />
-          ) : (
+        {image ? (
+          <ZoomStage key={image.url} width={image.width} height={image.height}>
+              <PlotCanvas
+                src={image.url}
+                width={image.width}
+                height={image.height}
+                markers={markers}
+                onClick={handleCanvasClick}
+                overlay={overlay}
+                region={extractActive ? region : null}
+                excludeRects={extractActive ? excludes : []}
+                picking={picking}
+                drawing={extractActive && drawingExclude}
+                preview={
+                  shapeActive && shapeKind === 'markers' && shapeMatches && shape
+                    ? { points: shapeMatches, radius: shape.template.radius }
+                    : shapeActive && shapeKind === 'line'
+                      ? { points: tracedPoints, radius: 1 }
+                      : null
+                }
+                previewPaths={shapeActive && shapeKind === 'line' ? traces : []}
+                snapTargets={mode === 'calibrate' && axes && nextCalib ? tickCandidates(axes, nextCalib) : []}
+                onRect={(r) => {
+                  setExcludes((xs) => [...xs, r])
+                  setDrawingExclude(false)
+                }}
+                onHoverPoint={
+                  mode === 'collect' ? (i) => setHovered(i === null ? null : { index: i, from: 'canvas' }) : undefined
+                }
+                onPointClick={mode === 'collect' ? removePoint : undefined}
+                onPointMove={
+                  mode === 'collect' ? (i, to) => updatePoints((ps) => ps.map((p, j) => (j === i ? to : p))) : undefined
+                }
+              />
+          </ZoomStage>
+        ) : (
+          <section className="stage">
             <div className="empty">
               <p className="empty-title">{t.emptyTitle}</p>
               <p className="empty-sub">{t.emptySub}</p>
             </div>
-          )}
-        </section>
+          </section>
+        )}
 
         <aside className="sidebar">
           <div className="steps">

@@ -30,6 +30,10 @@ export const en = {
   emptyTitle: 'Paste (⌘V) or drop a chart image',
   emptySub: 'PNG, JPEG, screenshots and PlotPick projects (.plotpick)',
   imageAlt: 'Chart image',
+  zoomIn: 'Zoom in',
+  zoomOut: 'Zoom out',
+  zoomFit: 'Fit',
+  zoomHint: 'Pinch or ⌘/Ctrl + scroll to zoom (keys: + − 0). Hold Space or the middle button and drag to pan.',
 
   // 1. 軸の設定
   stepCalibrate: '1. Set axes',
@@ -156,6 +160,10 @@ export const ja: Messages = {
   emptyTitle: 'グラフ画像を貼り付け（⌘V）またはドロップ',
   emptySub: 'PNG / JPEG / スクリーンショット / PlotPick のプロジェクト（.plotpick）に対応',
   imageAlt: 'グラフ画像',
+  zoomIn: '拡大',
+  zoomOut: '縮小',
+  zoomFit: '全体',
+  zoomHint: 'ピンチ / ⌘・Ctrl + スクロールで拡大縮小（キー: + − 0）。スペースか中ボタンを押しながらドラッグで移動',
 
   stepCalibrate: '1. 軸を設定',
   stepCollect: '2. 点を取得',
