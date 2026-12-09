@@ -13,7 +13,8 @@
   "dependencies": {
     "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "@plotpick/mcp": "*"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",

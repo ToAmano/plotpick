@@ -6,6 +6,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { PNG } from 'pngjs'
 import { createServer } from './server.ts'
+import { handleMcpRequest } from './http.ts'
+import { createImageReader, isPrivateAddress, REMOTE } from './images.ts'
 
 /** 白地に黒い軸（目盛り・ラベル付き）と、赤い直線 y = 0.5x、青い丸のマーカー 4 つ */
 function chartPng(): Buffer {
@@ -134,5 +136,68 @@ describe('MCP サーバー', () => {
   it('読めない画像はエラーとして返す', async () => {
     const r = await call('detect_axes', { image: path.join(dir, 'missing.png') })
     expect(r.isError).toBe(true)
+  })
+})
+
+describe('リモート（HTTP）', () => {
+  const rpc = async (method: string, params: unknown, id = 1) => {
+    const res = await handleMcpRequest(
+      new Request('https://example.test/api/mcp', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+        body: JSON.stringify({ jsonrpc: '2.0', id, method, params }),
+      }),
+    )
+    return { status: res.status, cors: res.headers.get('access-control-allow-origin'), body: await res.json() }
+  }
+
+  it('POST で初期化・ツール一覧・呼び出しができる（data URL）', async () => {
+    const init = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '0' } })
+    expect(init.status).toBe(200)
+    expect(init.cors).toBe('*')
+    expect(init.body.result.serverInfo.name).toBe('plotpick')
+
+    const list = await rpc('tools/list', {})
+    const tools = list.body.result.tools as { name: string; inputSchema: { properties: Record<string, unknown> } }[]
+    expect(tools).toHaveLength(7)
+    // リモートでは保存先のパスを受け付けない
+    expect(tools.find((t) => t.name === 'export_csv')!.inputSchema.properties.path).toBeUndefined()
+
+    const dataUrl = 'data:image/png;base64,' + chartPng().toString('base64')
+    const axes = await rpc('tools/call', { name: 'detect_axes', arguments: { image: dataUrl } })
+    const result = JSON.parse(axes.body.result.content[0].text)
+    expect(result.found).toBe(true)
+    expect(result.x_axis.ticks).toHaveLength(6)
+  })
+
+  it('ローカルのパスは受け付けない', async () => {
+    const r = await rpc('tools/call', { name: 'detect_axes', arguments: { image: image } })
+    expect(r.body.result.isError).toBe(true)
+    expect(r.body.result.content[0].text).toMatch(/URL/)
+  })
+
+  it('POST 以外と大きすぎる本文は断る', async () => {
+    expect((await handleMcpRequest(new Request('https://example.test/api/mcp'))).status).toBe(405)
+    expect((await handleMcpRequest(new Request('https://example.test/api/mcp', { method: 'OPTIONS' }))).status).toBe(204)
+    const big = await handleMcpRequest(
+      new Request('https://example.test/api/mcp', { method: 'POST', headers: { 'content-length': '5000000' }, body: 'x' }),
+    )
+    expect(big.status).toBe(413)
+  })
+
+  it('内側のアドレスの URL は取りに行かない', async () => {
+    const read = createImageReader(REMOTE)
+    for (const url of ['http://127.0.0.1/a.png', 'http://localhost/a.png', 'http://169.254.169.254/latest', 'http://[::1]/a.png', 'http://10.0.0.1:8080/a.png', 'file:///etc/passwd'])
+      await expect(read(url)).rejects.toThrow()
+    expect(isPrivateAddress('192.168.1.1')).toBe(true)
+    expect(isPrivateAddress('::ffff:127.0.0.1')).toBe(true)
+    expect(isPrivateAddress('8.8.8.8')).toBe(false)
+    expect(isPrivateAddress('2606:4700::1111')).toBe(false)
+  })
+
+  it('画素数の多すぎる画像は展開する前に断る', async () => {
+    const png = new PNG({ width: 4000, height: 3000 })
+    const dataUrl = 'data:image/png;base64,' + PNG.sync.write(png).toString('base64')
+    await expect(createImageReader(REMOTE)(dataUrl)).rejects.toThrow(/too large|大きすぎ/)
   })
 })

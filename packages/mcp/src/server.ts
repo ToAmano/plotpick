@@ -1,6 +1,7 @@
 /**
- * PlotPick の MCP サーバー（stdio）。
- * 画像は手元のファイルから読み、外部には送らない。
+ * PlotPick の MCP サーバー。
+ * - ローカル（stdio, cli.ts）: 画像は手元のファイルから読み、外部には送らない。
+ * - リモート（HTTP, api/mcp.ts）: 画像は URL か data URL で受け取る。ファイルへの保存はしない。
  * AI は画像を見て「目盛りの数値」「どの色・どの線が何の系列か」を判断し、
  * ピクセル単位の検出・抽出はこのサーバーが受け持つ。
  */
@@ -15,12 +16,18 @@ import {
   previewTool,
   traceLineTool,
 } from './tools.ts'
+import { createImageReader, REMOTE } from './images.ts'
 
 const VERSION = '0.1.0'
 
 const pixel = z.object({ x: z.number(), y: z.number() })
 const rect = z.object({ x0: z.number(), y0: z.number(), x1: z.number(), y1: z.number() })
-const imagePath = z.string().describe('Absolute path to a PNG or JPEG image of the chart')
+const localImage = z
+  .string()
+  .describe('The chart image (PNG or JPEG): an absolute file path, an http(s) URL, or a data URL (data:image/png;base64,...)')
+const remoteImage = z
+  .string()
+  .describe('The chart image (PNG or JPEG, up to 10 MB / 9 megapixels): a public https:// URL (preferred), or a data URL (data:image/png;base64,...)')
 const calibPoint = z.object({
   pixel: pixel.describe('Position on the image (pixels, origin at top-left)'),
   value: z.number().describe('Data value at that position, read from the tick label'),
@@ -53,18 +60,28 @@ async function guard<T>(f: () => Promise<T>) {
   }
 }
 
-export function createServer(): McpServer {
+export interface ServerOptions {
+  /** HTTP で公開するリモート版（ファイルのパスと保存を使わない） */
+  remote?: boolean
+}
+
+export function createServer(opts: ServerOptions = {}): McpServer {
+  const remote = !!opts.remote
+  const read = remote ? createImageReader(REMOTE) : undefined
+  const imagePath = remote ? remoteImage : localImage
   const server = new McpServer(
     { name: 'plotpick', version: VERSION },
     {
       instructions: [
-        'PlotPick extracts numeric data from chart images (PNG/JPEG files on disk).',
+        remote
+          ? 'PlotPick extracts numeric data from chart images. Pass each image as a public https:// URL (preferred) or a data URL; local file paths are not available.'
+          : 'PlotPick extracts numeric data from chart images (PNG/JPEG files on disk, URLs, or data URLs).',
         'Typical workflow:',
         '1. detect_axes(image): finds the axes and numbers the major ticks (x0, x1, ... / y0, y1, ...) on a returned image. Read the tick label values printed in the chart next to those ticks.',
         '2. Build `calibration` from two X ticks and two Y ticks (pixel position from detect_axes + the value you read). Set log_x/log_y for logarithmic axes.',
         '3. Extract: extract_by_color for colored series (use inspect_colors to get exact colors), find_markers for monochrome markers (give one marker position), trace_line for monochrome lines (give a point on the line).',
         '4. preview(image, series=[{points:[{x:px,y:py}...]}]) to visually check the extracted points; adjust and retry if needed.',
-        '5. export_csv to combine series and optionally save to a .csv file.',
+        remote ? '5. export_csv to combine series into CSV/TSV/JSON text.' : '5. export_csv to combine series and optionally save to a .csv file.',
         'All pixel coordinates use the original image (origin top-left). Use preview with a grid to read pixel positions.',
       ].join('\n'),
     },
@@ -83,7 +100,7 @@ export function createServer(): McpServer {
     },
     ({ image, region: r }) =>
       guard(async () => {
-        const { result, png: img } = await detectAxesTool(image, r)
+        const { result, png: img } = await detectAxesTool(image, r, read)
         return { content: [json(result), png(img)] }
       }),
   )
@@ -96,7 +113,7 @@ export function createServer(): McpServer {
         'List the main non-background colors (hex, share of pixels, and one sample pixel position). Use this to pick exact series colors for extract_by_color.',
       inputSchema: { image: imagePath, region },
     },
-    ({ image, region: r }) => guard(async () => ({ content: [json(await inspectColorsTool(image, r))] })),
+    ({ image, region: r }) => guard(async () => ({ content: [json(await inspectColorsTool(image, r, read))] })),
   )
 
   server.registerTool(
@@ -124,7 +141,7 @@ export function createServer(): McpServer {
     },
     (input) =>
       guard(async () => {
-        const r = await extractByColorTool({ ...input, color: input.color.startsWith('#') ? input.color : `#${input.color}` })
+        const r = await extractByColorTool({ ...input, color: input.color.startsWith('#') ? input.color : `#${input.color}` }, read)
         return { content: [json(r)] }
       }),
   )
@@ -145,7 +162,7 @@ export function createServer(): McpServer {
         exclude,
       },
     },
-    (input) => guard(async () => ({ content: [json(await findMarkersTool(input))] })),
+    (input) => guard(async () => ({ content: [json(await findMarkersTool(input, read))] })),
   )
 
   server.registerTool(
@@ -163,7 +180,7 @@ export function createServer(): McpServer {
         exclude,
       },
     },
-    (input) => guard(async () => ({ content: [json(await traceLineTool(input))] })),
+    (input) => guard(async () => ({ content: [json(await traceLineTool(input, read))] })),
   )
 
   server.registerTool(
@@ -183,25 +200,37 @@ export function createServer(): McpServer {
         crop: rect.optional(),
       },
     },
-    (input) => guard(async () => ({ content: [png(await previewTool(input))] })),
+    (input) => guard(async () => ({ content: [png(await previewTool(input, read))] })),
   )
 
-  server.registerTool(
-    'export_csv',
-    {
-      title: 'Export CSV',
-      description:
-        'Combine series into a table. format: "csv" (default; one series "x,y", several "series,x,y"), "tsv" (paste into spreadsheets), "wide-csv" (x column + one column per series; set interpolate to fill missing x by linear interpolation), "json". Optionally save to a file with the matching extension (.csv/.tsv/.json); refuses to overwrite unless overwrite is true.',
-      inputSchema: {
-        series: z.array(z.object({ name: z.string(), points: z.array(z.object({ x: z.number(), y: z.number() })) })),
-        format: z.enum(['csv', 'tsv', 'wide-csv', 'json']).optional(),
-        interpolate: z.boolean().optional().describe('wide-csv only: interpolate missing x values'),
-        path: z.string().optional().describe('Absolute path of the file to write (.csv / .tsv / .json to match the format)'),
-        overwrite: z.boolean().optional(),
+  const exportFormat = {
+    series: z.array(z.object({ name: z.string(), points: z.array(z.object({ x: z.number(), y: z.number() })) })),
+    format: z.enum(['csv', 'tsv', 'wide-csv', 'json']).optional(),
+    interpolate: z.boolean().optional().describe('wide-csv only: interpolate missing x values'),
+  }
+  const formats =
+    'Combine series into a table. format: "csv" (default; one series "x,y", several "series,x,y"), "tsv" (paste into spreadsheets), "wide-csv" (x column + one column per series; set interpolate to fill missing x by linear interpolation), "json".'
+  if (remote) {
+    server.registerTool(
+      'export_csv',
+      { title: 'Export CSV', description: formats, inputSchema: exportFormat },
+      (input) => guard(async () => ({ content: [json(await exportCsvTool(input))] })),
+    )
+  } else {
+    server.registerTool(
+      'export_csv',
+      {
+        title: 'Export CSV',
+        description: `${formats} Optionally save to a file with the matching extension (.csv/.tsv/.json); refuses to overwrite unless overwrite is true.`,
+        inputSchema: {
+          ...exportFormat,
+          path: z.string().optional().describe('Absolute path of the file to write (.csv / .tsv / .json to match the format)'),
+          overwrite: z.boolean().optional(),
+        },
       },
-    },
-    (input) => guard(async () => ({ content: [json(await exportCsvTool(input))] })),
-  )
+      (input) => guard(async () => ({ content: [json(await exportCsvTool(input))] })),
+    )
+  }
 
   return server
 }

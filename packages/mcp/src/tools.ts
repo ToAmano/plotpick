@@ -1,8 +1,9 @@
 /**
  * MCP ツールの中身。MCP の通信とは切り離した普通の関数にして、テストしやすくする。
- * 状態は持たない（校正などは毎回引数で受け取る）。画像だけはパスと更新時刻でキャッシュする。
+ * 状態は持たない（校正などは毎回引数で受け取る）。画像の読み込みとキャッシュは images.ts。
+ * 画像の読み方（パスを許すか・大きさの上限）は、最後の引数の read で切り替える（既定はローカル用）。
  */
-import { stat, writeFile, access } from 'node:fs/promises'
+import { writeFile, access } from 'node:fs/promises'
 import path from 'node:path'
 import {
   backgroundColor,
@@ -38,29 +39,22 @@ import {
   type Rect,
   type RGB,
 } from '@plotpick/core'
-import { loadImage } from '@plotpick/core/node'
+import { createImageReader, LOCAL, type ImageReader } from './images.ts'
 import { CALIB_COLOR, Canvas, PALETTE, TICK_COLOR, textWidth } from './draw.ts'
 
-// ---------- 画像の読み込み（キャッシュ付き） ----------
+// ---------- 画像の読み込み ----------
 
-const cache = new Map<string, { mtime: number; img: PixelBuffer; axes?: DetectedAxes | null }>()
+export const localReader: ImageReader = createImageReader(LOCAL)
 
-export async function readImage(file: string): Promise<{ img: PixelBuffer; key: string }> {
-  const key = path.resolve(file)
-  const { mtimeMs } = await stat(key)
-  const hit = cache.get(key)
-  if (hit && hit.mtime === mtimeMs) return { img: hit.img, key }
-  const img = await loadImage(key)
-  if (cache.size > 16) cache.clear()
-  cache.set(key, { mtime: mtimeMs, img })
-  return { img, key }
-}
+// 軸の検出は重いので、画像ごとに覚えておく
+const axesCache = new Map<string, { img: PixelBuffer; axes: DetectedAxes | null }>()
 
 function axesOf(key: string, img: PixelBuffer): DetectedAxes | null {
-  const c = cache.get(key)
-  if (c && c.axes !== undefined) return c.axes
+  const c = axesCache.get(key)
+  if (c && c.img === img) return c.axes
   const axes = detectAxes(inkMap(img, backgroundColor(img)))
-  if (c) c.axes = axes
+  if (axesCache.size > 16) axesCache.clear()
+  axesCache.set(key, { img, axes })
   return axes
 }
 
@@ -150,8 +144,8 @@ export interface DetectAxesResult {
   suggested_calibration?: { x1: Pixel; x2: Pixel; y1: Pixel; y2: Pixel }
 }
 
-export async function detectAxesTool(image: string, region?: Rect): Promise<{ result: DetectAxesResult; png: Buffer }> {
-  const { img, key } = await readImage(image)
+export async function detectAxesTool(image: string, region?: Rect, read: ImageReader = localReader): Promise<{ result: DetectAxesResult; png: Buffer }> {
+  const { img, key } = await read(image)
   // 範囲の指定があれば、その中だけで探す（1 枚に複数のグラフが並んだ図）
   const axes = region ? detectAxes(inkMap(img, backgroundColor(img)), region) : axesOf(key, img)
   const canvas = new Canvas(img)
@@ -202,8 +196,8 @@ export interface ColorInfo {
 }
 
 /** 画像の主な色（背景と、背景に近い色を除く）。系列の色を選ぶのに使う */
-export async function inspectColorsTool(image: string, region: RegionInput = 'full'): Promise<{ background: string; colors: ColorInfo[] }> {
-  const { img, key } = await readImage(image)
+export async function inspectColorsTool(image: string, region: RegionInput = 'full', read: ImageReader = localReader): Promise<{ background: string; colors: ColorInfo[] }> {
+  const { img, key } = await read(image)
   const bg = backgroundColor(img)
   const rect =
     region === 'full' ? undefined : typeof region === 'object' ? region : (() => {
@@ -282,8 +276,9 @@ function readErrorBars(pixels: Pixel[], isInk: (x: number, y: number) => boolean
 
 export async function extractByColorTool(
   input: ExtractByColorInput,
+  read: ImageReader = localReader,
 ): Promise<ExtractResult & { kind: 'line' | 'points' | 'bars'; tolerance: number; orientation?: 'vertical' | 'horizontal' }> {
-  const { img, key } = await readImage(input.image)
+  const { img, key } = await read(input.image)
   const region = resolveRegion(key, img, input.region, input.calibration)
   const target = hexToRgb(input.color)
   const tolerance = input.tolerance ?? suggestTolerance(img, target, region, input.exclude)
@@ -313,8 +308,8 @@ export interface FindMarkersInput extends ExtractCommon {
   error_bars?: 'y' | 'x' | 'both'
 }
 
-export async function findMarkersTool(input: FindMarkersInput): Promise<ExtractResult & { marker_radius: number; sample_center: Pixel }> {
-  const { img, key } = await readImage(input.image)
+export async function findMarkersTool(input: FindMarkersInput, read: ImageReader = localReader): Promise<ExtractResult & { marker_radius: number; sample_center: Pixel }> {
+  const { img, key } = await read(input.image)
   const region = resolveRegion(key, img, input.region, input.calibration)
   const ink = inkMap(img, backgroundColor(img))
   const { template, center } = buildTemplate(ink, input.sample, region, input.exclude ?? [])
@@ -340,8 +335,8 @@ export interface TraceLineInput extends ExtractCommon {
   spacing?: number
 }
 
-export async function traceLineTool(input: TraceLineInput): Promise<ExtractResult & { segments: { from: Pixel; to: Pixel }[] }> {
-  const { img, key } = await readImage(input.image)
+export async function traceLineTool(input: TraceLineInput, read: ImageReader = localReader): Promise<ExtractResult & { segments: { from: Pixel; to: Pixel }[] }> {
+  const { img, key } = await read(input.image)
   const region = resolveRegion(key, img, input.region, input.calibration)
   const ink = inkMap(img, backgroundColor(img))
   const paths = input.seeds
@@ -365,8 +360,8 @@ export interface PreviewInput {
   crop?: Rect
 }
 
-export async function previewTool(input: PreviewInput): Promise<Buffer> {
-  const { img } = await readImage(input.image)
+export async function previewTool(input: PreviewInput, read: ImageReader = localReader): Promise<Buffer> {
+  const { img } = await read(input.image)
   let canvas = new Canvas(img)
   let ox = 0
   let oy = 0
