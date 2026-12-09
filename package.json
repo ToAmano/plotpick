@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && npm run build -w @plotpick/core && npm run build -w @plotpick/mcp && vite build",
+    "build": "npm run build -w @plotpick/core && npm run build -w @plotpick/mcp && tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
     "test": "vitest run"
